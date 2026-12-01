@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text } from './PocketText';
-import { accountHistory, localDay, transactionDay } from '../lib/budget-store';
+import { accountHistory, localDay, paymentSources, transactionDay } from '../lib/budget-store';
 import { accountAppearance, goalAppearance } from '../lib/budget-icons';
 import { monthlySavingsPace } from '../lib/budget-insights';
 import BalanceTrend from './BalanceTrend';
@@ -69,7 +69,7 @@ export function Receipt({ entry, categories, backLabel, goalName, originalExpens
     ['To', entry.toAssetName],
     ['Savings goal', goalName],
     ['Category', categoryLabel(category, entry.categoryId)],
-    ['Source', entry.source === 'tng' || entry.paymentDraftId ? 'Touch ’n Go notification'
+    ['Source', entry.paymentDraftId || entry.source === 'tng' ? (paymentSources[entry.source] ?? paymentSources.tng) + ' notification'
       : entry.recurringRuleId != null ? 'Scheduled transaction' : entry.source],
   ].filter(([, value]) => Boolean(value));
 

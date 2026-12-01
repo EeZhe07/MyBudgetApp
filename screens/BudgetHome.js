@@ -53,7 +53,8 @@ export default function BudgetHome({
 
   return (
     <View style={pocketLayout.screen}>
-      <ScrollView contentContainerStyle={pocketLayout.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[pocketLayout.content, hasAccounts && pocketLayout.navClearance]}
+        showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.grow}>
             <Text style={styles.dateline}>{new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'short' })}</Text>
@@ -133,7 +134,11 @@ export default function BudgetHome({
             : <EmptyState title="No transactions this month" />}
         </View>
       </ScrollView>
-      {hasAccounts && <View style={styles.addRecord}><PrimaryButton icon="plus" label="Add record" onPress={onRecord} /></View>}
+      {hasAccounts && (
+        <View pointerEvents="box-none" style={styles.addRecord}>
+          <PrimaryButton icon="plus" label="Add record" onPress={onRecord} />
+        </View>
+      )}
     </View>
   );
 }
@@ -195,7 +200,7 @@ const styles = StyleSheet.create({
   budgetProgress: { gap: 8, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: pocket.line },
   budgetStatus: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   link: { color: pocket.action, fontWeight: '800', fontSize: 14 },
-  addRecord: { alignSelf: 'flex-end', maxWidth: '95%', paddingHorizontal: 16, paddingBottom: 8, paddingTop: 4 },
+  addRecord: { position: 'absolute', right: 16, bottom: 8, maxWidth: '90%' },
   hero: { fontSize: 41, letterSpacing: -1.5 },
   over: { color: pocket.danger },
   track: { height: 5, backgroundColor: pocket.line, borderRadius: 4, overflow: 'hidden' },

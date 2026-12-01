@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { lucideLicense } from '../assets/lucide-license';
+import { paymentSources } from '../lib/budget-store';
 import { Text } from './PocketText';
 import JournalPaper from './JournalPaper';
 import { ScreenTitle, PocketIcon, SectionHeader, TextAction, pocket, pocketLayout } from './budgetUi';
@@ -22,9 +23,6 @@ export default function BudgetSettings({
   capture, captureError, drafts, onToggle, onSettings, onReplay, onRefresh,
   onInbox, onBackup, onRestore, onExportCsv, onSchedules,
 }) {
-  const captureActive = capture?.enabled && capture.granted;
-  const captureLabel = captureActive ? 'Active' : capture?.enabled ? 'Access required' : 'Off';
-
   return (
     <ScrollView style={pocketLayout.screen} contentContainerStyle={[pocketLayout.content, pocketLayout.navClearance]}
       showsVerticalScrollIndicator={false}>
@@ -44,7 +42,7 @@ export default function BudgetSettings({
 
       {(capture || captureError) && (
         <View style={styles.section}>
-          <SectionHeader title="Touch ’n Go" />
+          <SectionHeader title="Payment alerts" />
           {captureError && (
             <View style={[pocketLayout.card, styles.captureCard]}>
               <Text style={styles.body}>Could not read the capture status.</Text>
@@ -59,16 +57,29 @@ export default function BudgetSettings({
                   <View style={styles.captureIcon}><PocketIcon name="bell" color={pocket.action} /></View>
                   <View style={styles.grow}>
                     <Text style={styles.rowTitle}>Capture payment alerts</Text>
-                    <Text style={[styles.status, captureActive && styles.activeStatus]}>{captureLabel}</Text>
+                    <Text style={[styles.status, capture.granted && styles.activeStatus]}>
+                      {capture.granted ? 'Notification access enabled' : 'Notification access required'}
+                    </Text>
                   </View>
-                  <Switch accessibilityLabel="Touch ’n Go capture" value={capture.enabled} onValueChange={onToggle}
-                    trackColor={{ false: '#D8CBBD', true: '#8FBAB1' }} thumbColor={capture.enabled ? pocket.action : pocket.white} />
                 </View>
                 <Text style={styles.body}>Payment alerts are processed on your device. Review detected payments before recording them.</Text>
                 <TextAction label="Manage Android notification access" onPress={onSettings} />
-                {capture.enabled && capture.lastUnrecognisedAt > 0 && (
-                  <Text style={styles.body}>Unrecognized alert · {new Date(capture.lastUnrecognisedAt).toLocaleString('en-MY')}</Text>
-                )}
+                {Object.entries(paymentSources).map(([source, label]) => {
+                  const status = capture.sources?.[source];
+                  return (
+                    <View key={source} style={[styles.captureHeader, styles.divider]}>
+                      <View style={styles.grow}>
+                        <Text style={styles.rowTitle}>{label}</Text>
+                        {status?.enabled && status.unrecognizedAt > 0 && (
+                          <Text style={styles.body}>Unmatched payment alert · {new Date(status.unrecognizedAt).toLocaleString('en-MY')}</Text>
+                        )}
+                      </View>
+                      <Switch accessibilityLabel={label + ' capture'} value={status?.enabled ?? false}
+                        onValueChange={enabled => onToggle(source, enabled)}
+                        trackColor={{ false: '#D8CBBD', true: '#8FBAB1' }} thumbColor={status?.enabled ? pocket.action : pocket.white} />
+                    </View>
+                  );
+                })}
               </View>
               <View style={[pocketLayout.card, styles.inbox]}>
                 <ActionRow icon="receipt" label="Payment inbox"

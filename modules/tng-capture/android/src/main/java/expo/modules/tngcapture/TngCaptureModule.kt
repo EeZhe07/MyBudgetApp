@@ -29,14 +29,13 @@ class TngCaptureModule : Module() {
           ?.split(':')?.any { ComponentName.unflattenFromString(it) == component } == true
       }
       mapOf(
-        "enabled" to CaptureQueue.isEnabled(context),
         "granted" to granted,
         "canReplay" to canReplay(context),
-        "lastUnrecognisedAt" to CaptureQueue.lastUnrecognisedAt(context)
+        "sources" to CaptureQueue.statuses(context)
       )
     }
-    AsyncFunction("setEnabled") { enabled: Boolean ->
-      CaptureQueue.setEnabled(context, enabled)
+    AsyncFunction("setEnabled") { source: String, enabled: Boolean ->
+      CaptureQueue.setEnabled(context, source, enabled)
     }
     AsyncFunction("openSettings") {
       context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)

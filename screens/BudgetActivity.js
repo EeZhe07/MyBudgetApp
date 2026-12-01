@@ -8,7 +8,7 @@ import MonthCalendar from './MonthCalendar';
 import { EmptyState, LedgerGroup, MoneyText, PageHeader, PocketIcon, TextAction, categoryLabel, groupTransactions, pocket, pocketLayout } from './budgetUi';
 import { periodLabel } from './BudgetStats';
 
-export default function BudgetActivity({ transactions, accounts, categories, filters, onChange, onMonth, onBack, onOpen, recordActions }) {
+export default function BudgetActivity({ transactions, accounts, categories, filters, onChange, onMonth, onBack, onAdd, onOpen, recordActions }) {
   const [picker, setPicker] = useState(null);
   const { query, period, date, account, category, type } = filters;
   const selectedAccounts = filterValues(account);
@@ -45,7 +45,7 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
   return (
     <View style={pocketLayout.screen}>
       <FlatList data={shownGroups} keyExtractor={([day]) => day}
-        contentContainerStyle={pocketLayout.content} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[pocketLayout.content, onAdd && styles.addClearance]} keyboardShouldPersistTaps="handled"
         ListHeaderComponent={(
           <View style={styles.controls}>
             <TextAction label={{ stats: 'Insights', budget: 'Budget' }[filters.from] ?? 'Home'} icon="back" onPress={onBack} />
@@ -112,6 +112,11 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
           </View>
         )}
       />
+      {onAdd && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add record" onPress={onAdd} style={styles.addRecord}>
+          <PocketIcon name="plus" size={23} color={pocket.white} />
+        </TouchableOpacity>
+      )}
       {picker && <FilterPicker title={picker === 'period' ? 'Record dates' : picker === 'account' ? 'Filter by account' : 'Filter by category'}
         options={picker === 'period' ? [{ id: 'all', label: 'All dates' }, { id: 'monthly', label: 'Choose a month' }]
           : picker === 'account' ? accountOptions : categoryOptions}
@@ -139,6 +144,9 @@ function FilterChip({ label, active, icon, onPress }) {
 
 const styles = StyleSheet.create({
   controls: { gap: 8 },
+  addClearance: { paddingBottom: 72 },
+  addRecord: { position: 'absolute', right: 20, bottom: 12, width: 48, height: 48, borderRadius: 24,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.action },
   search: { minHeight: 48, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
   input: { flex: 1, minHeight: 48, color: pocket.ink, fontSize: 16 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },

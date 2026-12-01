@@ -15,9 +15,9 @@ class TngNotificationListener : NotificationListenerService() {
   }
 
   override fun onNotificationPosted(event: StatusBarNotification) {
-    if (event.packageName != CaptureQueue.TNG_PACKAGE) return
+    if (!CaptureQueue.supports(event.packageName)) return
     try {
-      if (!CaptureQueue.isEnabled(this)) return
+      if (!CaptureQueue.isEnabled(this, event.packageName)) return
       if (event.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
       val postedAt = activeTimes.getOrPut(event.key) {
         event.notification.`when`.takeIf { it > 0 } ?: event.postTime
@@ -26,8 +26,8 @@ class TngNotificationListener : NotificationListenerService() {
       CaptureQueue.ingest(
         this, event.packageName, "${event.key}:$postedAt", postedAt,
         extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
-        (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-          ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty(),
+        fallbackBody = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
       )
     } catch (_: IOException) {
       // Keep notification contents out of device logs even if storage is unavailable.

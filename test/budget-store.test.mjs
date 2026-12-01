@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { accountClosingBalance, accountHistory, accountMovement, applyLedgerChange, calculateAmount, createBudgetStore, keys, readBackup, transactionDay, widgetTotals } from '../lib/budget-store.js';
+import { accountClosingBalance, accountHistory, accountMovement, applyLedgerChange, calculateAmount, createBudgetStore, keys, paymentSources, readBackup, transactionDay, widgetTotals } from '../lib/budget-store.js';
 import { assetOverview, periodTotals } from '../lib/budget-insights.js';
 import { iconCatalog } from '../assets/lucide-icons.js';
 import { accountAppearance, categoryAppearance, goalAppearance, goalIconKeys, pastelSwatches, suggestAccountAppearance } from '../lib/budget-icons.js';
@@ -42,7 +42,217 @@ const data = {
 };
 
 const { monthlyBudgets, ...baseData } = data;
+
+test('iFAST card alerts are supported payment draft sources', async () => {
+  assert.equal(paymentSources.ifast, 'iFAST Pay');
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  const draft = { id: 'ifast-card-1', source: 'ifast', type: 'expense', amountSen: 1234,
+    merchant: 'DEMO-CAFE', postedAt: Date.now() };
+  await store.importDrafts([draft]);
+  const [pending] = await store.pendingDrafts();
+  assert.equal(pending.id, draft.id);
+  assert.equal(pending.source, 'ifast');
+  assert.equal(pending.type, 'expense');
+  assert.equal(pending.amountSen, 1234);
+  assert.equal(pending.merchant, 'DEMO-CAFE');
+  sql.close();
+});
+
 const legacyData = { ...baseData, budget: monthlyBudgets['2026-11'] };
+
+test('incoming TNG income and repayments credit only the receiving wallet', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  const lunch = { id: 1, type: 'expense', reimbursable: true, amount: -30, assetId: 2, date: '2026-11-21' };
+  await store.restore({ ...data, transactions: [lunch] });
+  for (const [id, repayment] of [[2, false], [3, true]]) {
+    const draft = { id: 'tng-' + id, source: 'tng', type: 'incoming_transfer', amountSen: 1500, postedAt: date.getTime() + id };
+    await store.importDrafts([draft]);
+    const previous = await store.read();
+    const entry = { id, type: 'income', amount: 15, assetId: 2, date: date.toISOString(),
+      paymentDraftId: draft.id, ...(repayment ? { reimbursementFor: lunch.id } : {}) };
+    const balances = applyLedgerChange(previous.assets, previous.goals, null, entry);
+    assert.ok(await store.save({ ...balances, transactions: [entry, ...previous.transactions] }, draft.id));
+  }
+  const result = await store.read();
+  const totals = periodTotals(result.transactions, 'monthly', date);
+  assert.deepEqual(result.assets.map(account => account.balance), [450, 80]);
+  assert.equal(totals.income, 15);
+  assert.equal(totals.expense, 15);
+  assert.deepEqual(await store.pendingDrafts(), []);
+  sql.close();
+});
+
+const outgoingCapture = { id: 'sent', type: 'transfer', source: 'hlb', amountSen: 725, postedAt: date.getTime() + 20000 };
+const incomingCapture = { id: 'received', type: 'incoming_transfer', source: 'tng', amountSen: 725, postedAt: date.getTime() + 80000 };
+const matchSelection = { outgoingId: outgoingCapture.id, incomingId: incomingCapture.id, transactionId: 9 };
+
+function capturedTransfer(draft) {
+  return { id: matchSelection.transactionId, type: 'transfer', subType: 'internal', amount: draft.amountSen / 100,
+    date: new Date(draft.postedAt).toISOString(), assetId: 1, toAssetId: 2,
+    source: draft.source, paymentDraftId: draft.id };
+}
+
+function recordedTransferChanges(transfer) {
+  return { ...applyLedgerChange(data.assets, data.goals, null, transfer), transactions: [transfer, ...data.transactions] };
+}
+
+test('payment matches require a unique opposite-direction alert from a different provider for the same sen', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.importDrafts([
+    outgoingCapture,
+    { ...incomingCapture, id: 'same-provider', source: outgoingCapture.source },
+    { ...outgoingCapture, id: 'same-direction' },
+    { ...incomingCapture, id: 'merchant-payment', type: 'expense' },
+    { ...incomingCapture, id: 'different-amount', amountSen: 726 },
+    { ...incomingCapture, id: 'outside-window', postedAt: outgoingCapture.postedAt + 300001 },
+  ]);
+  assert.deepEqual(await store.paymentMatches(), []);
+  await store.dismissDraft('same-direction');
+  const credit = { ...incomingCapture, type: 'income', postedAt: outgoingCapture.postedAt + 300000 };
+  await store.importDrafts([credit]);
+  const [candidate] = await store.paymentMatches();
+  assert.equal(candidate.outgoing.id, outgoingCapture.id);
+  assert.equal(candidate.incoming.id, credit.id);
+  assert.equal(candidate.transaction, null);
+  assert.equal(await store.linkPaymentMatch(matchSelection), false);
+
+  await store.importDrafts([{ ...incomingCapture, id: 'ambiguous-receipt' }]);
+  assert.deepEqual(await store.paymentMatches(), []);
+  await store.dismissDraft('ambiguous-receipt');
+  await store.importDrafts([{ ...outgoingCapture, id: 'ambiguous-sender' }]);
+  assert.deepEqual(await store.paymentMatches(), []);
+  sql.close();
+});
+
+test('confirming two alerts creates one internal transfer with both captures and rolls back together', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.restore(data);
+  await store.importDrafts([outgoingCapture, incomingCapture]);
+  const transfer = capturedTransfer(outgoingCapture);
+  const changes = recordedTransferChanges(transfer);
+
+  await store.importDrafts([{ ...incomingCapture, id: 'new-competitor' }]);
+  assert.equal(await store.save(changes, outgoingCapture.id, matchSelection), false);
+  await store.dismissDraft('new-competitor');
+  const changedTransfer = { ...transfer, amount: transfer.amount + 0.01 };
+  assert.equal(await store.save(recordedTransferChanges(changedTransfer), outgoingCapture.id, matchSelection), false);
+  await assert.rejects(store.save({ ...changes, monthlyBudgets: 'invalid' }, outgoingCapture.id, matchSelection));
+  assert.deepEqual(await store.read(), data);
+  assert.equal((await store.pendingDrafts()).length, 2);
+
+  const save = () => store.save(changes, outgoingCapture.id, matchSelection);
+  const [saved, duplicate] = await Promise.all([save(), save()]);
+  assert.deepEqual(saved.paymentMatch, { outgoing: outgoingCapture, incoming: incomingCapture });
+  assert.equal(duplicate, false);
+  assert.deepEqual(await store.read(), { ...data, ...changes, transactions: [saved, ...data.transactions] });
+  await store.importDrafts([outgoingCapture, incomingCapture]);
+  assert.deepEqual(await store.pendingDrafts(), []);
+  assert.deepEqual(await store.paymentMatches(), []);
+
+  const fresh = fixture();
+  const restored = createBudgetStore(async () => fresh.db, async () => []);
+  const backup = JSON.stringify({ format: 'MyBudgetApp', version: 2, data: await store.read() });
+  await restored.restore(readBackup(backup));
+  await restored.importDrafts([outgoingCapture, incomingCapture]);
+  assert.deepEqual(await restored.pendingDrafts(), []);
+  assert.deepEqual((await restored.read()).transactions[0].paymentMatch, saved.paymentMatch);
+  fresh.sql.close();
+  sql.close();
+});
+
+test('a later counterpart can link in either direction without changing the existing transfer balances', async () => {
+  for (const [first, second] of [[outgoingCapture, incomingCapture], [incomingCapture, outgoingCapture]]) {
+    const { db, sql } = fixture();
+    const firstRun = createBudgetStore(async () => db, async () => []);
+    await firstRun.restore(data);
+    await firstRun.importDrafts([first]);
+    const transfer = capturedTransfer(first);
+    const saved = await firstRun.save(recordedTransferChanges(transfer), first.id);
+    assert.equal(saved.paymentCapture.id, first.id);
+    const initial = await firstRun.read();
+
+    const store = createBudgetStore(async () => db, async () => assert.fail('reloaded legacy data'));
+    await store.importDrafts([second]);
+    const [candidate] = await store.paymentMatches();
+    assert.equal(candidate.transaction.id, transfer.id);
+    assert.equal(candidate[first.type === 'transfer' ? 'outgoing' : 'incoming'].status, 'confirmed');
+    assert.equal(await store.linkPaymentMatch({ ...matchSelection, transactionId: 123 }), false);
+    sql.exec("CREATE TRIGGER fail_link BEFORE INSERT ON budget WHEN NEW.field = 'transactions' BEGIN SELECT RAISE(ABORT, 'test write failure'); END");
+    await assert.rejects(store.linkPaymentMatch(matchSelection), /test write failure/);
+    assert.deepEqual(await store.read(), initial);
+    assert.deepEqual((await store.pendingDrafts()).map(draft => draft.id), [second.id]);
+    sql.exec('DROP TRIGGER fail_link');
+
+    const [linked, duplicate] = await Promise.all([store.linkPaymentMatch(matchSelection), store.linkPaymentMatch(matchSelection)]);
+    assert.deepEqual(linked, { ...saved, paymentMatch: { outgoing: outgoingCapture, incoming: incomingCapture } });
+    assert.equal(duplicate, false);
+    assert.deepEqual(await store.read(), { ...initial, transactions: [linked, ...data.transactions] });
+    await store.importDrafts([first, second]);
+    assert.deepEqual(await store.pendingDrafts(), []);
+    sql.close();
+  }
+});
+
+test('editing the recorded route or recording the second alert separately prevents linking', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.restore(data);
+  await store.importDrafts([outgoingCapture]);
+  const transfer = capturedTransfer(outgoingCapture);
+  const saved = await store.save(recordedTransferChanges(transfer), outgoingCapture.id);
+  const initial = await store.read();
+  const moved = { ...saved, assetId: saved.toAssetId, toAssetId: saved.assetId };
+  await store.save({ ...applyLedgerChange(initial.assets, initial.goals, saved, moved), transactions: [moved, ...data.transactions] });
+  await store.importDrafts([incomingCapture]);
+  assert.deepEqual(await store.paymentMatches(), []);
+  assert.equal(await store.linkPaymentMatch(matchSelection), false);
+  await store.save(initial);
+  assert.equal((await store.paymentMatches()).length, 1);
+
+  const credit = { ...capturedTransfer(incomingCapture), id: 10, type: 'income', subType: undefined, assetId: 2 };
+  await store.save({ ...applyLedgerChange(initial.assets, initial.goals, null, credit), transactions: [credit, ...initial.transactions] }, incomingCapture.id);
+  assert.equal(await store.linkPaymentMatch(matchSelection), false);
+  assert.deepEqual(await store.paymentMatches(), []);
+  assert.equal((await store.read()).transactions.length, 3);
+  sql.close();
+});
+
+test('a captured internal transfer saved before matching was introduced can be linked', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.restore(data);
+  await store.importDrafts([outgoingCapture, incomingCapture]);
+  const transfer = capturedTransfer(outgoingCapture);
+  const initial = { ...data, ...recordedTransferChanges(transfer) };
+  await store.save(initial);
+  sql.prepare("UPDATE payment_drafts SET status = 'confirmed' WHERE id = ?").run(outgoingCapture.id);
+
+  assert.equal((await store.paymentMatches())[0].transaction.id, transfer.id);
+  const linked = await store.linkPaymentMatch(matchSelection);
+  assert.deepEqual(linked.paymentMatch, { outgoing: outgoingCapture, incoming: incomingCapture });
+  assert.deepEqual(await store.read(), { ...initial, transactions: [linked, ...data.transactions] });
+  sql.close();
+});
+
+test('duplicate transaction IDs are rejected before a restore changes the ledger or pending drafts', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.restore(data);
+  await store.importDrafts([{ id: 'waiting', amountSen: 800, postedAt: date.getTime() }]);
+  const transactions = [data.transactions[0], { ...data.transactions[0], amount: 12 }];
+  for (const [version, fields] of [[1, legacyData], [2, data], [3, { ...data, recurringRules: [] }]]) {
+    const backup = JSON.stringify({ format: 'MyBudgetApp', version, data: { ...fields, transactions } });
+    assert.throws(() => readBackup(backup), /Duplicate transaction ID "8"/);
+  }
+  await assert.rejects(store.restore({ ...data, transactions }), /Duplicate transaction ID "8"/);
+  assert.deepEqual(await store.read(), data);
+  assert.equal((await store.pendingDrafts())[0].id, 'waiting');
+  sql.close();
+});
 
 test('migration preserves legacy data, runs once and supports a backup round trip', async () => {
   const { db, sql } = fixture();
@@ -229,6 +439,7 @@ test('existing draft schemas migrate and bank-transfer drafts confirm once witho
   const store = createBudgetStore(async () => db, async () => []);
   await store.read();
   assert.equal((await store.pendingDrafts())[0].type, 'expense');
+  assert.equal((await store.pendingDrafts())[0].source, 'tng');
   await store.restore(data);
   const draft = { id: 'bank-transfer', amountSen: 100, merchant: 'TEST RECIPIENT', postedAt: date.getTime(), type: 'transfer' };
   await store.importDrafts([draft, draft]);
@@ -291,6 +502,20 @@ test('account movements agree across history, edits, deletion, restart and backu
   assert.deepEqual(await restarted.read(), state);
   await restarted.restore(readBackup(JSON.stringify({ format: 'MyBudgetApp', version: 2, data: state })));
   assert.deepEqual(await restarted.read(), state);
+  sql.close();
+});
+
+test('payment drafts preserve the provider and direction for review', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  const postedAt = date.getTime();
+  const incoming = { id: 'incoming', amountSen: 50000, postedAt, type: 'incoming_transfer', source: 'tng', merchant: null };
+  const expense = { id: 'bank-payment', amountSen: 1099, postedAt, type: 'expense', source: 'hlb', merchant: null };
+  const received = { id: 'bsn-receipt', amountSen: 100000, postedAt, type: 'income', source: 'bsn', merchant: null };
+  await store.importDrafts([incoming, expense, received, incoming]);
+  const pending = (await store.pendingDrafts()).map(draft => ({ ...draft })).sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(pending, [expense, received, incoming]);
+  assert.equal((await store.read()).transactions, undefined);
   sql.close();
 });
 

@@ -2,11 +2,16 @@ import React, { useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import PocketSheet from './PocketSheet';
-import { localDay } from '../lib/budget-store';
+import { localDay, paymentSources } from '../lib/budget-store';
 import { IdentityBadge, PocketIcon, TextAction, categoryLabel, money, pocket } from './budgetUi';
 import { accountAppearance, categoryAppearance, pastelSwatches } from '../lib/budget-icons';
 
 const types = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
+const receivedMoneySources = [
+  ['transfer', 'My other account'],
+  ['income', 'Someone paid me'],
+  ['repayment', 'Repayment'],
+];
 const keys = [
   ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '/', 'Divide'],
   ['4', '4'], ['5', '5'], ['6', '6'], ['×', '*', 'Multiply'],
@@ -14,11 +19,13 @@ const keys = [
   ['.', '.', 'Decimal point'], ['0', '0'], ['⌫', 'backspace', 'Delete digit'], ['+', '+', 'Add'],
 ];
 
-function Accounts({ label, assets, selected, onSelect, onAdd }) {
+function Accounts({ label, assets, selected, onSelect, onAdd, emptyMessage }) {
   return (
     <View style={styles.field}>
       <Text style={[styles.label, selected == null && styles.action]}>{selected == null ? 'Choose ' + label.toLowerCase() : label}</Text>
-      {assets.length === 0 && onAdd && <TextAction icon="plus" label="Add your first account" onPress={onAdd} />}
+      {assets.length === 0 && emptyMessage && <Text style={styles.detailsPreview}>{emptyMessage}</Text>}
+      {assets.length === 0 && onAdd && <TextAction icon="plus"
+        label={emptyMessage ? 'Add an account' : 'Add your first account'} onPress={onAdd} />}
       <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.accountList}>
         {assets.map(asset => {
           const active = asset.id === selected;
@@ -39,21 +46,32 @@ function Accounts({ label, assets, selected, onSelect, onAdd }) {
 export default function TransactionEntry({
   amount, setAmount, note, setNote, type, onType, assets, selectedAssetId, onAsset, toAssetId, onDestination,
   categories, category, onCategory, onNewCategory, date, time, onDate, onTime,
-  editing, draft, goalDeposit, goalName, split, onSplit, linkedExpense, onLinkExpense,
-  schedule, onScheduleChange, onAddAccount, onSave, onClose,
+  editing, draft, draftType, goalDeposit, goalName, split, onSplit, linkedExpense, onLinkExpense,
+  receivedMoneySource, onReceivedMoneySource, pairedTransfer, matchIssue,
+  schedule, onScheduleChange, onAddAccount, onAddDestinationAccount, onSave, onClose,
 }) {
   const { width, fontScale } = useWindowDimensions();
   const [detailsOpen, setDetailsOpen] = useState(Boolean(draft && (!date || !time)));
 
+  const incomingTng = !pairedTransfer && draft === paymentSources.tng && draftType === 'incoming_transfer';
+  const awaitingSource = incomingTng && receivedMoneySource == null;
+  const repayment = incomingTng && receivedMoneySource === 'repayment';
+  const incomingTransfer = incomingTng && receivedMoneySource === 'transfer';
+  const distinctAccounts = incomingTransfer || pairedTransfer;
+  const noteLabel = incomingTng ? 'Sender or note' : draft ? 'Merchant or note' : 'Note';
   const title = schedule ? (schedule.id == null ? 'New schedule' : 'Edit schedule')
-    : draft ? (type === 'transfer' ? 'Review Touch ’n Go transfer' : 'Review Touch ’n Go payment')
+    : pairedTransfer ? 'Review matched transfer'
+    : incomingTng ? 'Review Touch ’n Go receipt'
+    : draft ? 'Review ' + draft + ({ transfer: ' transfer', income: ' receipt', expense: ' payment' }[type])
     : editing ? 'Edit transaction' : goalDeposit ? 'Add money' : 'Record ' + type;
   const categoryId = categories.find(item => item.id === category?.id)?.id ?? (draft ? undefined : categories[0]?.id);
-  const saveable = amount !== '' && assets.some(asset => asset.id === selectedAssetId) &&
-    (!draft || ((type === 'transfer' || categoryId != null) && date && time)) &&
+  const saveable = !awaitingSource && !matchIssue && amount !== '' && assets.some(asset => asset.id === selectedAssetId) &&
+    (!draft || ((type === 'transfer' || (repayment ? linkedExpense : categoryId != null)) && date && time)) &&
     (type !== 'transfer' || goalDeposit || (assets.some(asset => asset.id === toAssetId) && toAssetId !== selectedAssetId));
   const saveText = schedule ? 'Save schedule'
-    : draft ? (type === 'transfer' ? 'Confirm transfer' : 'Confirm expense') : goalDeposit && !editing ? 'Add money' : 'Save';
+    : awaitingSource ? 'Confirm receipt'
+    : repayment ? 'Confirm repayment'
+    : draft ? 'Confirm ' + type : goalDeposit && !editing ? 'Add money' : 'Save';
   const dayLabel = date === localDay(new Date()) ? 'Today' : date;
   const footer = keyboardOpen => (
     <View style={styles.footer}>
@@ -66,8 +84,8 @@ export default function TransactionEntry({
             <PocketIcon name="close" size={16} color={pocket.action} />
           </TouchableOpacity>}
         </View>
-        <TextInput accessibilityLabel={draft ? 'Merchant or note' : 'Note'} style={[styles.input, styles.note]} value={note}
-          onChangeText={setNote} placeholder={draft ? 'Merchant or note' : 'Note'} placeholderTextColor={pocket.muted} returnKeyType="done" />
+        <TextInput accessibilityLabel={noteLabel} style={[styles.input, styles.note]} value={note}
+          onChangeText={setNote} placeholder={noteLabel} placeholderTextColor={pocket.muted} returnKeyType="done" />
       </View>
       {!keyboardOpen && (
         <View style={styles.keypad}>
@@ -80,6 +98,7 @@ export default function TransactionEntry({
           ))}
         </View>
       )}
+      {!!matchIssue && <Text accessibilityLiveRegion="polite" style={styles.draftRoute}>{matchIssue}</Text>}
       <View style={styles.saveRow}>
         {!editing && !draft && !goalDeposit && !schedule && (
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !saveable }} disabled={!saveable}
@@ -98,9 +117,28 @@ export default function TransactionEntry({
   return (
     <PocketSheet title={title} onClose={onClose} footer={footer}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.fields} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        {!draft && !goalDeposit && (
+        {pairedTransfer && (
+          <Text style={styles.draftRoute}>Confirming records one transfer and clears both matching alerts.</Text>
+        )}
+        {incomingTng && (
+          <View style={styles.field}>
+            <Text style={[styles.label, awaitingSource && styles.action]}>Where did the money come from?</Text>
+            <View style={styles.choices}>
+              {receivedMoneySources.map(([source, label]) => {
+                const active = source === receivedMoneySource;
+                return (
+                  <TouchableOpacity key={source} accessibilityRole="button" accessibilityState={{ selected: active }}
+                    style={[styles.choice, active && styles.accountActive]} onPress={() => onReceivedMoneySource(source)}>
+                    <Text style={[styles.accountText, active && styles.action]}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
+        {!pairedTransfer && (!draft || draft === paymentSources.bsn) && !goalDeposit && (
           <View style={styles.types}>
-            {types.map(([id, text]) => (
+            {types.filter(([id]) => !draft || id !== (draftType === 'income' ? 'expense' : 'income')).map(([id, text]) => (
               <TouchableOpacity key={id} accessibilityRole="button" accessibilityState={{ selected: id === type }}
                 onPress={() => onType(id)} style={[styles.type, id === type && styles.typeActive]}>
                 <Text style={[styles.typeText, id === type && styles.action]}>{text}</Text>
@@ -110,8 +148,19 @@ export default function TransactionEntry({
         )}
 
         {goalName && <Text style={styles.dateText}>{goalName}</Text>}
-        <Accounts label={type === 'transfer' ? 'From account' : 'Account'} assets={assets} selected={selectedAssetId} onSelect={onAsset} onAdd={onAddAccount} />
-        {type === 'transfer' && !goalDeposit && <Accounts label="To account" assets={assets} selected={toAssetId} onSelect={onDestination} />}
+        {!awaitingSource && (
+          <Accounts label={type === 'transfer' ? (incomingTransfer ? 'Sending account' : 'From account') : incomingTng ? 'Receiving account' : 'Account'}
+            assets={distinctAccounts ? assets.filter(asset => asset.id !== toAssetId) : assets}
+            selected={selectedAssetId} onSelect={onAsset} onAdd={onAddAccount}
+            emptyMessage={distinctAccounts && toAssetId != null ? 'Add the account that sent the money.' : undefined} />
+        )}
+        {!awaitingSource && type === 'transfer' && !goalDeposit && (
+          <Accounts label={incomingTransfer ? 'Receiving account' : 'To account'}
+            assets={distinctAccounts ? assets.filter(asset => asset.id !== selectedAssetId) : assets}
+            selected={toAssetId} onSelect={onDestination}
+            onAdd={distinctAccounts && assets.length > 0 ? onAddDestinationAccount : undefined}
+            emptyMessage={distinctAccounts && selectedAssetId != null ? 'Add the account that received the money.' : undefined} />
+        )}
         {!schedule && type === 'expense' && (
           <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: split }}
             onPress={() => onSplit(!split)} style={[styles.detailsButton, split && styles.accountActive]}>
@@ -120,12 +169,15 @@ export default function TransactionEntry({
             <Text style={styles.link}>{split ? 'On' : 'Off'}</Text>
           </TouchableOpacity>
         )}
-        {onLinkExpense && type === 'income' && !schedule && (
+        {repayment && !onLinkExpense && (
+          <Text accessibilityLiveRegion="polite" style={styles.draftRoute}>No reimbursable expenses are available to link.</Text>
+        )}
+        {onLinkExpense && type === 'income' && !schedule && (!incomingTng || repayment) && (
           <TouchableOpacity accessibilityRole="button" onPress={onLinkExpense}
             style={[styles.detailsButton, linkedExpense && styles.accountActive]}>
             <PocketIcon name="receipt" size={18} color={pocket.action} />
             <View style={styles.amountContent}>
-              <Text style={styles.dateText}>Link repayment</Text>
+              <Text style={styles.dateText}>{repayment ? 'Choose reimbursable expense' : 'Link repayment'}</Text>
               {linkedExpense && <Text style={styles.detailsPreview}>{linkedExpense}</Text>}
             </View>
             <PocketIcon name="chevron" size={16} color={pocket.action} />
@@ -164,7 +216,7 @@ export default function TransactionEntry({
               </View>
             </View>
         )}
-        {type !== 'transfer' && (
+        {!awaitingSource && !repayment && type !== 'transfer' && (
           <View style={styles.field}>
             <View style={styles.fieldHeader}>
                 <Text style={[styles.label, draft && categoryId == null && styles.action]}>{draft && categoryId == null ? 'Choose a category' : 'Category'}</Text>
@@ -199,14 +251,14 @@ function ScheduleOptions({ label, value, options, onSelect }) {
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <View style={styles.scheduleChoices}>
+      <View style={styles.choices}>
         {options.map(option => {
           const active = option === value;
           const text = option == null ? 'Off' : option === 1 ? '1 day' : typeof option === 'number'
             ? option + ' days' : option === 'weekly' ? 'Weekly' : 'Monthly';
           return (
             <TouchableOpacity key={text} accessibilityRole="button" accessibilityState={{ selected: active }}
-              style={[styles.scheduleChoice, active && styles.accountActive]} onPress={() => onSelect(option)}>
+              style={[styles.choice, active && styles.accountActive]} onPress={() => onSelect(option)}>
               <Text style={styles.link}>{text}</Text>
             </TouchableOpacity>
           );
@@ -216,25 +268,46 @@ function ScheduleOptions({ label, value, options, onSelect }) {
   );
 }
 
-export function PaymentInbox({ drafts, busy, account, category, onReview, onDecline, onAccept, onClose }) {
+export function PaymentInbox({ drafts, matches = [], busy, account, category, onMatch, onReview, onDecline, onAccept, onClose }) {
+  const pending = new Set(drafts.map(draft => draft.id));
   return (
-    <PocketSheet title="Touch ’n Go payments" onClose={onClose}>
+    <PocketSheet title="Payment inbox" onClose={onClose}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.fields}>
         {drafts.length === 0 && <Text style={styles.label}>You’re all caught up.</Text>}
+        {matches.filter(({ outgoing, incoming, transaction }) => transaction
+          ? pending.has(outgoing.status === 'pending' ? outgoing.id : incoming.id)
+          : pending.has(outgoing.id) && pending.has(incoming.id)).map(match => (
+          <View key={match.outgoing.id + ':' + match.incoming.id} style={styles.draft}>
+            <Text style={styles.draftTitle}>{match.transaction ? 'Already recorded this transfer?' : 'Two alerts for one transfer?'}</Text>
+            <Text style={styles.draftRoute}>{money(match.outgoing.amountSen / 100)} from {paymentSources[match.outgoing.source]} to {paymentSources[match.incoming.source]}</Text>
+            <Text style={styles.muted}>{new Date(match.outgoing.postedAt).toLocaleString('en-MY')}</Text>
+            {match.transaction && <Text style={styles.draftRoute}>
+              {match.transaction.assetName} → {match.transaction.toAssetName}. Linking the alert keeps your current balances.
+            </Text>}
+            <TouchableOpacity accessibilityRole="button" disabled={busy != null} style={[styles.save, busy != null && styles.saveDisabled]}
+              onPress={() => onMatch(match)}>
+              <Text style={styles.saveText}>{match.transaction ? 'Link to recorded transfer' : 'Review as one transfer'}</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
         {drafts.map(draft => (
           <View key={draft.id} style={styles.draft}>
             <View style={styles.draftHeader}>
               <PocketIcon name="receipt" color={pocket.action} />
               <View style={styles.amountContent}>
-                <Text style={styles.draftTitle}>{draft.merchant || 'Touch ’n Go purchase'}</Text>
+                <Text style={styles.draftTitle}>{draft.merchant || ({ expense: 'Payment', income: 'Funds received' }[draft.type] ?? 'Transfer')}</Text>
+                <Text style={styles.muted}>{paymentSources[draft.source]}</Text>
                 <Text style={styles.muted}>{new Date(draft.postedAt).toLocaleString('en-MY')}</Text>
               </View>
               <Text style={styles.draftAmount}>{money(draft.amountSen / 100)}</Text>
             </View>
-            <Text style={styles.draftRoute}>{[account ?? 'Choose an account', draft.type === 'transfer' ? 'Transfer · Choose destination' : category ?? 'Choose a category'].join('  ·  ')}</Text>
+            <Text style={styles.draftRoute}>{(draft.type === 'incoming_transfer'
+              ? ['Choose where this money came from', account ? 'To ' + account : 'Choose receiving account']
+              : [draft.source === 'tng' && account ? account : draft.type === 'income' ? 'Choose receiving account' : 'Choose an account',
+                draft.type === 'transfer' ? 'Choose destination' : draft.source === 'tng' ? category ?? 'Choose a category' : 'Review details']).join('  ·  ')}</Text>
             <View style={[styles.saveRow, styles.draftActions]} accessibilityState={{ busy: busy === draft.id }}>
               <TouchableOpacity accessibilityRole="button" disabled={busy != null} style={[styles.save, styles.draftButton, busy != null && styles.saveDisabled]} onPress={() => onAccept(draft)}>
-                <Text style={[styles.saveText, busy != null && styles.muted]}>Accept</Text>
+                <Text style={[styles.saveText, busy != null && styles.muted]}>{draft.type === 'incoming_transfer' ? 'Review' : 'Accept'}</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" disabled={busy != null} style={[styles.saveAnother, styles.draftButton]} onPress={() => onDecline(draft)}>
                 <Text style={[styles.link, styles.muted]}>Decline</Text>
@@ -274,8 +347,8 @@ const styles = StyleSheet.create({
   account: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: pocket.white, borderWidth: 1, borderColor: pocket.line, borderRadius: 13, paddingHorizontal: 10 },
   accountActive: { borderColor: pocket.action, backgroundColor: pocket.blush },
   accountText: { color: pocket.ink, fontWeight: '700', fontSize: 14 },
-  scheduleChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  scheduleChoice: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  choice: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white },
   categories: { flexDirection: 'row', flexWrap: 'wrap' },
   category: { width: '31.8%', marginRight: '1.5%', marginBottom: 6, minHeight: 60, paddingHorizontal: 5, paddingVertical: 6, alignItems: 'center', justifyContent: 'center', gap: 3, borderRadius: 12, borderColor: 'transparent', borderWidth: 1 },
   largeCategory: { width: '48.5%', minHeight: 68, paddingHorizontal: 4 },

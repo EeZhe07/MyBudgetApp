@@ -10,48 +10,89 @@ import java.security.MessageDigest
 internal object CaptureQueue {
   // Android's notification dispatcher supplies this package name.
   const val TNG_PACKAGE = "my.com.tngdigital.ewallet"
+  private val sources = mapOf(
+    TNG_PACKAGE to "tng",
+    "com.bsn.mybsn" to "bsn",
+    "my.com.hongleongconnect.mobileconnect" to "hlb",
+    "com.shopeepay.my" to "shopeepay",
+    "com.ifast.fsm" to "ifast"
+  )
 
+  fun supports(packageName: String) = packageName in sources
+
+  private fun enabled(state: JSONObject, source: String) =
+    state.optJSONObject("enabledSources")?.optBoolean(source, source == "tng" && state.optBoolean("enabled"))
+      ?: (source == "tng" && state.optBoolean("enabled"))
+
+  private fun unmatchedTime(unmatched: JSONObject?, source: String) =
+    unmatched?.optJSONObject(source)?.optLong("postedAt") ?: unmatched?.optLong(source) ?: 0L
 
   @Synchronized
-  fun isEnabled(context: Context) = readFile(context).optBoolean("enabled")
-
-  @Synchronized
-  fun setEnabled(context: Context, enabled: Boolean) {
-    val state = readFile(context).put("enabled", enabled)
-    if (!enabled) state.remove("lastUnrecognisedAt")
-    writeFile(context, state)
+  fun statuses(context: Context): Map<String, Map<String, Any>> {
+    val state = readFile(context)
+    val unrecognized = state.optJSONObject("unmatchedPayments")
+    return sources.values.associateWith { source ->
+      mapOf("enabled" to enabled(state, source), "unrecognizedAt" to unmatchedTime(unrecognized, source))
+    }
   }
 
   @Synchronized
-  fun lastUnrecognisedAt(context: Context) = readFile(context).optLong("lastUnrecognisedAt")
+  fun isEnabled(context: Context, packageName: String) = sources[packageName]?.let { enabled(readFile(context), it) } ?: false
+
+  @Synchronized
+  fun setEnabled(context: Context, source: String, enabled: Boolean) {
+    require(source in sources.values)
+    val state = readFile(context)
+    val settings = state.optJSONObject("enabledSources") ?: JSONObject()
+    if (!enabled) state.optJSONObject("unmatchedPayments")?.remove(source)
+    writeFile(context, state.put("enabledSources", settings.put(source, enabled)))
+  }
 
   @Synchronized
   fun ingest(
     context: Context, source: String, eventKey: String, time: Long, title: String,
-    body: String, synthetic: Boolean = false
+    body: String, synthetic: Boolean = false, fallbackBody: String = ""
   ) {
-    if (source != TNG_PACKAGE) return
+    val provider = sources[source] ?: return
     val state = readFile(context)
-    if (!synthetic && !state.optBoolean("enabled")) return
+    if (!synthetic && !enabled(state, provider)) return
+    if (provider == "tng" && (TngAlertParser.isGoPlusCashMovement(title, body) ||
+        TngAlertParser.isGoPlusCashMovement(title, fallbackBody))) return
 
-    val payment = TngAlertParser.parse(title, body, synthetic)
+    val payment = TngAlertParser.parseNotice(title, body, provider, synthetic)
+      ?: TngAlertParser.parseNotice(title, fallbackBody, provider, synthetic)
+    val unmatched = state.optJSONObject("unmatchedPayments") ?: JSONObject()
     if (payment == null) {
-      if (!synthetic) writeFile(context, state.put("lastUnrecognisedAt", System.currentTimeMillis()))
+      val previous = unmatchedTime(unmatched, provider)
+      if (!synthetic && (time > previous || (time == previous && unmatched.optJSONObject(provider) == null)) &&
+        (TngAlertParser.isPaymentLike(title, body) || TngAlertParser.isPaymentLike(title, fallbackBody))) {
+        val notice = JSONObject().put("id", draftId(eventKey)).put("postedAt", time)
+        writeFile(context, state.put("unmatchedPayments", unmatched.put(provider, notice)))
+      }
       return
     }
 
-    val id = MessageDigest.getInstance("SHA-256").digest(eventKey.toByteArray())
-      .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    val id = draftId(eventKey)
+    val matched = !synthetic && (unmatched.optJSONObject(provider)?.let { it.optString("id") == id }
+      ?: (unmatched.has(provider) && unmatchedTime(unmatched, provider) == time))
+    if (matched) unmatched.remove(provider)
     val drafts = state.optJSONObject("drafts") ?: JSONObject()
-    if (drafts.has(id)) return
+    if (drafts.has(id)) {
+      if (matched) writeFile(context, state.put("unmatchedPayments", unmatched))
+      return
+    }
     drafts.put(id, JSONObject()
       .put("id", id)
       .put("amountSen", payment.amountSen)
       .put("merchant", payment.merchant ?: JSONObject.NULL)
       .put("type", payment.type)
+      .put("source", provider)
       .put("postedAt", time))
     writeFile(context, state.put("drafts", drafts))
   }
+
+  private fun draftId(eventKey: String) = MessageDigest.getInstance("SHA-256").digest(eventKey.toByteArray())
+    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
   @Synchronized
   fun read(context: Context) = (readFile(context).optJSONObject("drafts") ?: JSONObject()).toString()

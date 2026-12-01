@@ -12,7 +12,7 @@ import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
 import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, localDay, netExpense, reimbursementIssue,
-  reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
+  paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
 import { postDueRules } from './lib/budget-recurring';
 import { requestReminderPermission, syncBudgetReminders } from './lib/budget-reminders';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
@@ -106,6 +106,9 @@ function BudgetApp() {
 
   const [storageStatus, setStorageStatus] = useState('loading');
   const [drafts, setDrafts] = useState([]);
+  const [transferMatches, setTransferMatches] = useState([]);
+  const [pairedTransfer, setPairedTransfer] = useState(null);
+  const [receivedMoneySource, setReceivedMoneySource] = useState(null);
   const [draftBusy, setDraftBusy] = useState(null);
   const resolvingDraft = useRef(false);
   const [paymentInboxVisible, setPaymentInboxVisible] = useState(false);
@@ -130,6 +133,7 @@ function BudgetApp() {
 
   const [modalVisible, setModalVisible] = useState(false);
   const [assetModalVisible, setAssetModalVisible] = useState(false);
+  const newAccountIsDestination = useRef(false);
   const [goalModalVisible, setGoalModalVisible] = useState(false);
 
   const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'stats'
@@ -193,6 +197,7 @@ function BudgetApp() {
   const activeAsset = assets.find(asset => asset.id === activeAssetId);
   const activeGoal = goals.find(goal => goal.id === activeGoalId);
   const activeTransaction = transactions.find(entry => entry.id === receiptRoute?.id);
+  const activePaymentDraft = drafts.find(draft => draft.id === draftId);
   const reimbursements = useMemo(() => reimbursementTotals(transactions), [transactions]);
   const originalExpense = transactions.find(entry => entry.id === activeTransaction?.reimbursementFor && entry.reimbursable);
   const linkedRepayments = activeTransaction?.reimbursable
@@ -203,6 +208,8 @@ function BudgetApp() {
   const editingGoalDeposit = fundingGoalId != null || editingId != null &&
     transactions.some(transaction => transaction.id === editingId && transaction.subType === 'goal_deposit');
   const clearEntryExtras = () => {
+    setPairedTransfer(null);
+    setReceivedMoneySource(null);
     setRuleDraft(null);
     setReimbursable(false);
     setReimbursementFor(null);
@@ -319,9 +326,9 @@ function BudgetApp() {
     }
   };
 
-  const persist = async (changes, paymentDraftId = null) => {
+  const persist = async (changes, paymentDraftId = null, match = null) => {
     try {
-      return await budgetStore.save(changes, paymentDraftId);
+      return await budgetStore.save(changes, paymentDraftId, match);
     } catch (error) {
       showAlert('Could not save', error.message);
       return null;
@@ -419,6 +426,16 @@ function BudgetApp() {
     clearEntryExtras();
   };
 
+  useEffect(() => {
+    let current = true;
+    if (paymentInboxVisible && drafts.length) {
+      budgetStore.paymentMatches().then(matches => {
+        if (current) setTransferMatches(matches);
+      }).catch(() => { if (current) setCaptureError(true); });
+    }
+    return () => { current = false; };
+  }, [paymentInboxVisible, drafts, transactions]);
+
   const wallets = assets.filter(asset => !asset.archived && isTngAccount(asset.name));
   const draftAccount = wallets.length === 1 ? wallets[0] : null;
   const draftCategory = categories.expense.find(item => item.id === 'other');
@@ -431,29 +448,79 @@ function BudgetApp() {
       transactionTime: Number.isFinite(date.valueOf()) ? date.toTimeString().slice(0, 5) : '',
     };
   };
-  const reviewDraft = draft => {
-    if (resolvingDraft.current) return;
+  const reviewDraft = (draft, pair = null) => {
+    if (resolvingDraft.current || savingTransaction.current) return;
     clearEntryExtras();
     const fields = draftFields(draft);
+    const incoming = draft.type === 'incoming_transfer';
+    const nextType = incoming ? 'transfer' : draft.type;
     setPaymentInboxVisible(false);
     setDraftId(draft.id);
+    setPairedTransfer(pair);
     setFundingGoalId(null);
     setEditingId(null);
-    setType(draft.type === 'transfer' ? 'transfer' : 'expense');
-    setToAssetId(null);
+    setType(nextType);
+    setToAssetId(incoming || pair?.incoming.source === 'tng' ? draftAccount?.id ?? null : null);
     setAmount(fields.amount);
     setNote(fields.note);
     setTransactionDate(fields.transactionDate);
     setTransactionTime(fields.transactionTime);
-    setSelectedCategory(draftCategory ?? null);
-    setSelectedAssetId(draftAccount?.id ?? null);
+    setSelectedCategory(categories[nextType]?.find(category => category.id === 'other') ?? null);
+    setSelectedAssetId(!incoming && draft.source === 'tng' ? draftAccount?.id ?? null : null);
     setModalVisible(true);
+  };
+
+  const chooseReceivedMoneySource = source => {
+    if (receivedMoneySource === source) return;
+    const walletId = (type === 'transfer' ? toAssetId : selectedAssetId) ?? draftAccount?.id ?? null;
+    setReceivedMoneySource(source);
+    setReimbursementFor(null);
+    setType(source === 'transfer' ? 'transfer' : 'income');
+    setSelectedAssetId(source === 'transfer' ? null : walletId);
+    setToAssetId(source === 'transfer' ? walletId : null);
+    setSelectedCategory(categories.income.find(item => item.id === 'other') ?? null);
+  };
+
+  const pairedFields = pairedTransfer && draftFields(pairedTransfer.outgoing);
+  const matchIssue = pairedTransfer && (calculateAmount(amount) !== pairedTransfer.outgoing.amountSen / 100 ||
+    transactionDate !== pairedFields.transactionDate || transactionTime !== pairedFields.transactionTime)
+    ? 'Use the amount and time shown on the alerts, or review each alert separately.' : null;
+
+  const reviewTransferMatch = async match => {
+    if (resolvingDraft.current || savingTransaction.current) return;
+    if (!match.transaction) {
+      reviewDraft(match.outgoing, match);
+      return;
+    }
+    const pendingId = match.outgoing.status === 'pending' ? match.outgoing.id : match.incoming.id;
+    resolvingDraft.current = true;
+    savingTransaction.current = true;
+    setDraftBusy(pendingId);
+    try {
+      const linked = await budgetStore.linkPaymentMatch({
+        outgoingId: match.outgoing.id, incomingId: match.incoming.id, transactionId: match.transaction.id,
+      });
+      if (linked) {
+        setTransactions(current => current.map(item => item.id === linked.id ? linked : item));
+        setDrafts(current => current.filter(item => item.id !== pendingId));
+      } else {
+        setTransferMatches([]);
+        setDrafts(await budgetStore.pendingDrafts());
+        showAlert('Match changed', 'Review the current alerts in your inbox.');
+      }
+    } catch (error) {
+      showAlert('Could not link payment', error.message);
+    } finally {
+      resolvingDraft.current = false;
+      savingTransaction.current = false;
+      setDraftBusy(null);
+    }
   };
 
   const resolveDraft = async (draft, accept) => {
     if (resolvingDraft.current || savingTransaction.current) return;
     const fields = draftFields(draft);
-    if (accept && (draft.type === 'transfer' || !draftAccount || !draftCategory || !fields.amount || !fields.transactionDate)) {
+    if (accept && (draft.type !== 'expense' || draft.source !== 'tng' || !draftAccount || !draftCategory || !fields.amount || !fields.transactionDate)) {
       reviewDraft(draft);
       return;
     }
@@ -542,7 +609,7 @@ function BudgetApp() {
   const monthlyBudget = monthlyBudgets[monthKey] ?? 0;
   const homeTransactions = transactions.filter(entry => entry.subType !== 'opening' &&
     transactionDay(entry.date).slice(0, 7) === monthKey);
-  const homeGroups = groupTransactions([...homeTransactions].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 3));
+  const homeGroups = groupTransactions([...homeTransactions].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 7));
   const homeTotals = periodTotals(transactions, 'monthly', currentMonth, reimbursements);
   const homeSpending = homeTotals.expense;
   const allowance = dailyAllowances(currentMonth, monthlyBudget, homeSpending);
@@ -593,7 +660,8 @@ function BudgetApp() {
     setRuleDraft({ id: rule?.id ?? null, frequency: rule?.frequency ?? 'monthly', reminderDays: rule?.reminderDays ?? null });
   };
 
-  const openNewAccount = requestedType => {
+  const openNewAccount = (requestedType, destination = false) => {
+    newAccountIsDestination.current = destination;
     setNewAssetName('');
     setNewAssetBalance('');
     setNewAccountType(requestedType === 'liability' ? 'liability' : 'asset');
@@ -666,7 +734,8 @@ function BudgetApp() {
         setAssets(ledger.assets);
         setTransactions(updated);
         lastUsedAssetId.current = id;
-        setSelectedAssetId(id);
+        if (newAccountIsDestination.current) setToAssetId(id);
+        else setSelectedAssetId(id);
       }
       setAssetModalVisible(false);
     } finally {
@@ -812,6 +881,18 @@ function BudgetApp() {
     toAssetId, editingId, draftId, fundingGoalId, capturedAt, reimbursable, reimbursementFor, ruleDraft,
   }, quickPayment) => {
     if (savingTransaction.current) return;
+    const pair = !quickPayment && draftId ? pairedTransfer : null;
+    const incomingTng = !quickPayment && activePaymentDraft?.source === 'tng' &&
+      activePaymentDraft.type === 'incoming_transfer' && !pair;
+    if (incomingTng && (!receivedMoneySource ||
+        (receivedMoneySource === 'repayment' && reimbursementFor == null))) {
+      showAlert('Review received money', receivedMoneySource ? 'Choose the expense being repaid.' : 'Choose where the money came from.');
+      return;
+    }
+    if (pair && (type !== 'transfer' || matchIssue)) {
+      showAlert('Check transfer details', matchIssue ?? 'Record the two alerts as a transfer.');
+      return;
+    }
     if (!amount) return;
     if (selectedAssetId == null) { showAlert('Choose an account', 'Select the account for this transaction.'); return; }
 
@@ -820,7 +901,7 @@ function BudgetApp() {
       showAlert('Invalid amount', 'Enter a positive amount in ringgit and sen.');
       return;
     }
-    const date = new Date(capturedAt ?? `${transactionDate}T${transactionTime}:00`);
+    const date = new Date(pair?.outgoing.postedAt ?? capturedAt ?? `${transactionDate}T${transactionTime}:00`);
     if (!Number.isFinite(date.valueOf())) {
       showAlert('Invalid date or time', 'Enter a time in HH:MM format.');
       return;
@@ -840,7 +921,8 @@ function BudgetApp() {
       return;
     }
     const categoryList = categories[type] ?? DEFAULT_CATEGORIES[type];
-    if (draftId && !isTransfer && !categoryList.some(item => item.id === selectedCategory?.id)) {
+    const receivedRepayment = incomingTng && receivedMoneySource === 'repayment';
+    if (draftId && !isTransfer && !receivedRepayment && !categoryList.some(item => item.id === selectedCategory?.id)) {
       showAlert('Choose a category', 'Select the category for this payment.');
       return;
     }
@@ -862,7 +944,7 @@ function BudgetApp() {
       subType: goalId != null ? 'goal_deposit' : destination ? 'internal' : undefined,
       goalId: goalId ?? undefined,
       goalName: fundingGoal?.title ?? oldTransaction?.goalName,
-      source: draftId ? 'tng' : oldTransaction?.source,
+      source: draftId ? drafts.find(item => item.id === draftId)?.source ?? 'tng' : oldTransaction?.source,
       paymentDraftId: draftId ?? oldTransaction?.paymentDraftId,
       toAssetId: destination?.id,
       toAssetName: destination?.name,
@@ -887,22 +969,23 @@ function BudgetApp() {
         ...ledger,
         transactions: updatedTransactions,
         ...(rememberAccount ? { lastAsset: selectedAssetId } : {}),
-      }, draftId);
+      }, draftId, pair ? { outgoingId: pair.outgoing.id, incomingId: pair.incoming.id, transactionId: transaction.id } : null);
       if (saved === false && draftId) {
-        setDrafts(current => current.filter(draft => draft.id !== draftId));
+        setTransferMatches([]);
+        setDrafts(await budgetStore.pendingDrafts());
         if (!quickPayment) {
           setModalVisible(false);
           setDraftId(null);
           setPaymentInboxVisible(true);
         }
-        showAlert('Payment already reviewed', 'This payment is no longer pending.');
+        showAlert('Payment review changed', 'Check your inbox for the latest payment reviews.');
         return;
       }
       if (!saved) return;
       if (rememberAccount) lastUsedAssetId.current = selectedAssetId;
-      if (draftId) setDrafts(current => current.filter(draft => draft.id !== draftId));
+      if (draftId) setDrafts(current => current.filter(draft => draft.id !== draftId && draft.id !== pair?.incoming.id));
       setAssets(ledger.assets);
-      setTransactions(updatedTransactions);
+      setTransactions(typeof saved === 'object' ? updatedTransactions.map(item => item.id === saved.id ? saved : item) : updatedTransactions);
       setGoals(ledger.goals);
     } finally {
       savingTransaction.current = false;
@@ -992,8 +1075,11 @@ function BudgetApp() {
     (editedEntry?.reimbursementFor === entry.id ? Math.abs(editedEntry.amount) : 0));
   const reimbursementExpenses = type === 'income' && modalVisible && !ruleDraft ? transactions
     .filter(entry => entry.type === 'expense' && entry.reimbursable &&
-      entry.id !== editingId && (entry.id === reimbursementFor || remainingForRepayment(entry) > 0))
+      entry.id !== editingId && (entry.id === reimbursementFor || remainingForRepayment(entry) > 0) &&
+      (receivedMoneySource !== 'repayment' || (transactionDay(entry.date) <= transactionDate &&
+        remainingForRepayment(entry) >= (calculateAmount(amount) || 0))))
     .sort((first, second) => new Date(second.date) - new Date(first.date)) : [];
+  const selectedReimbursement = reimbursementExpenses.find(entry => entry.id === reimbursementFor);
 
   const accountMenu = account => showAlert(account.name, 'Manage this account', [
     { text: 'Edit account', onPress: () => openEditAsset(account) },
@@ -1109,7 +1195,7 @@ function BudgetApp() {
       capture={captureStatus}
       captureError={captureError}
       drafts={drafts}
-      onToggle={enabled => captureAction(() => tngCapture.setEnabled(enabled))}
+      onToggle={(source, enabled) => captureAction(() => tngCapture.setEnabled(source, enabled))}
       onSettings={() => captureAction(() => tngCapture.openSettings())}
       onReplay={__DEV__ && captureStatus?.canReplay ? () => captureAction(() => tngCapture.replaySamples()) : undefined}
       onRefresh={refreshCapture}
@@ -1210,6 +1296,7 @@ function BudgetApp() {
               <BudgetActivity transactions={transactions} accounts={assets} categories={categories}
                 filters={activity} onChange={changes => setActivity(previous => ({ ...previous, ...changes }))}
                 onMonth={() => setMonthModalVisible(true)} onBack={() => setCurrentPage(activityBack)}
+                onAdd={activityBack === 'home' && hasAccounts ? () => openNewTransaction() : undefined}
                 onOpen={openReceipt} recordActions={recordActions} />
             </View>
           )}
@@ -1418,6 +1505,7 @@ function BudgetApp() {
 
         {paymentInboxVisible && (
           <PaymentInbox drafts={drafts} busy={draftBusy} account={draftAccount?.name}
+            matches={transferMatches} onMatch={reviewTransferMatch}
             category={draftCategory ? categoryLabel(draftCategory) : null}
             onReview={reviewDraft} onDecline={draft => resolveDraft(draft, false)} onAccept={draft => resolveDraft(draft, true)}
             onClose={() => { if (!resolvingDraft.current) setPaymentInboxVisible(false); }} />
@@ -1427,6 +1515,7 @@ function BudgetApp() {
           <TransactionEntry
             amount={amount} setAmount={setAmount} note={note} setNote={setNote} type={type} onType={setType}
             assets={entryAccounts} onAddAccount={openNewAccount} selectedAssetId={selectedAssetId} onAsset={setSelectedAssetId}
+            onAddDestinationAccount={() => openNewAccount('asset', true)}
             toAssetId={toAssetId} onDestination={setToAssetId}
             categories={categories[type] ?? []} category={selectedCategory} onCategory={setSelectedCategory}
             onNewCategory={() => { Keyboard.dismiss(); setCategoryModalVisible(true); }}
@@ -1437,9 +1526,13 @@ function BudgetApp() {
               setCalendarCursor(Number.isNaN(date.valueOf()) ? new Date() : date);
               setCalendarVisible(true);
             }}
-            editing={editingId != null} draft={draftId != null} goalDeposit={editingGoalDeposit} goalName={goals.find(goal => goal.id === (fundingGoalId ?? editedEntry?.goalId))?.title}
+            editing={editingId != null} draft={draftId != null ? paymentSources[activePaymentDraft?.source ?? 'tng'] : null}
+            draftType={activePaymentDraft?.type}
+            receivedMoneySource={receivedMoneySource} onReceivedMoneySource={chooseReceivedMoneySource}
+            pairedTransfer={Boolean(pairedTransfer)} matchIssue={matchIssue}
+            goalDeposit={editingGoalDeposit} goalName={goals.find(goal => goal.id === (fundingGoalId ?? editedEntry?.goalId))?.title}
             split={reimbursable} onSplit={setReimbursable}
-            linkedExpense={reimbursementExpenses.find(entry => entry.id === reimbursementFor)?.title}
+            linkedExpense={selectedReimbursement && (selectedReimbursement.title || 'Expense')}
             onLinkExpense={reimbursementExpenses.length ? () => { Keyboard.dismiss(); setReimbursementPicker(true); } : undefined}
             schedule={ruleDraft} onScheduleChange={setRuleDraft}
             onSave={handleSaveTransaction} onClose={closeTransaction}
@@ -1447,7 +1540,7 @@ function BudgetApp() {
         )}
         {reimbursementPicker && (
           <FilterPicker title="Link repayment to expense" selected={reimbursementFor}
-            options={[{ id: null, label: 'No linked expense' }, ...reimbursementExpenses.map(entry => ({
+            options={[...(receivedMoneySource === 'repayment' ? [] : [{ id: null, label: 'No linked expense' }]), ...reimbursementExpenses.map(entry => ({
               id: entry.id,
               label: (entry.title || 'Expense') + ' · ' + dateLabel(transactionDay(entry.date)) + ' · ' + money(remainingForRepayment(entry)) + ' left',
             }))]} onClose={() => setReimbursementPicker(false)}

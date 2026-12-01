@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
-import { localDay } from '../lib/budget-store';
+import { cents, localDay } from '../lib/budget-store';
 import { periodTotals } from '../lib/budget-insights';
 import MonthCalendar from './MonthCalendar';
 import { Text } from './PocketText';
@@ -16,8 +16,12 @@ export default function BudgetPlan({ month, budget, allowance, transactions, cat
   const expenses = transactions.filter(item => item.type === 'expense');
   const groups = new Map(groupTransactions(expenses));
   const totals = periodTotals(expenses, 'monthly', month, reimbursements);
-  const remaining = budget - totals.expense;
-  const over = remaining < 0 && budget > 0;
+  const hasBudget = budget > 0;
+  const remaining = cents(budget - totals.expense);
+  const over = hasBudget && remaining < 0;
+  const leftShare = hasBudget ? Math.max(0, remaining / budget) : 0;
+  const leftLabel = over ? 'Over budget' : leftShare > 0 && leftShare < 0.01 ? '<1% left'
+    : leftShare.toLocaleString('en-MY', { style: 'percent', maximumFractionDigits: 1 }) + ' left';
   const spentByDay = new Map([...groups].map(([key, entries]) => [key, periodTotals(entries, 'monthly', month, reimbursements).expense]));
   const planned = key => key >= today ? allowance[Number(key.slice(-2)) - Number(today.slice(-2))] : undefined;
 
@@ -27,10 +31,30 @@ export default function BudgetPlan({ month, budget, allowance, transactions, cat
       <PageHeader title="Budget" icon="calendar" action={<TextAction icon="calendar"
         label={month.toLocaleDateString('en-MY', { month: 'long', year: 'numeric' })} onPress={onMonth} />} />
       <View style={[pocketLayout.card, styles.summary]}>
-        <Text style={styles.caption}>{budget <= 0 ? 'Spent this month' : over ? 'Over budget by' : 'Left this month'}</Text>
-        <MoneyText value={budget > 0 ? Math.abs(remaining) : totals.expense} style={[styles.amount, over && styles.expense]} />
-        {budget > 0 && <Text style={[styles.caption, pocketLayout.figures]}>{money(totals.expense)} of {money(budget)} spent</Text>}
-        <TextAction icon="edit" label={budget > 0 ? 'Edit monthly budget' : 'Set monthly budget'} onPress={onEdit} />
+        {hasBudget ? (
+          <>
+            <View style={styles.chartRow}>
+              <Text style={[styles.caption, pocketLayout.figures]}>{money(budget)} monthly budget</Text>
+              <Text style={[styles.chartLabel, pocketLayout.figures, over && styles.expense]}>{leftLabel}</Text>
+            </View>
+            <View style={styles.track} accessibilityRole="progressbar" accessibilityLabel="Monthly budget remaining"
+              accessibilityValue={{ min: 0, max: 100, now: Math.round(leftShare * 100), text: leftLabel }}>
+              <View style={[styles.spentFill, { width: (1 - leftShare) * 100 + '%' }, over && styles.overFill]} />
+            </View>
+            <View style={styles.chartRow}>
+              <Text style={[styles.caption, pocketLayout.figures]}>{money(totals.expense)} spent</Text>
+              <Text style={[styles.caption, styles.balance, pocketLayout.figures, over && styles.expense]}>
+                {money(Math.abs(remaining))} {over ? 'over budget' : 'remaining'}
+              </Text>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.caption}>Spent this month</Text>
+            <MoneyText value={totals.expense} style={styles.amount} />
+          </>
+        )}
+        <TextAction icon="edit" label={hasBudget ? 'Edit monthly budget' : 'Set monthly budget'} onPress={onEdit} />
       </View>
       <SectionHeader title="Daily budget" />
       <Text style={styles.caption}>{allowance.length ? '− Actual spending   ~ Suggested daily allowance' : '− Actual spending'}</Text>
@@ -66,7 +90,14 @@ export default function BudgetPlan({ month, budget, allowance, transactions, cat
 }
 
 const styles = StyleSheet.create({
-  summary: { padding: 14, backgroundColor: pocket.peach, gap: 3 },
+  summary: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6, backgroundColor: pocket.peach, gap: 9 },
+  chartRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 10, rowGap: 4 },
+  chartLabel: { fontSize: 23, fontWeight: '800', color: pocket.action, flexShrink: 1 },
+  track: { height: 16, overflow: 'hidden', borderRadius: 8, backgroundColor: pocket.mint,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#9BAE9F' },
+  spentFill: { height: '100%', backgroundColor: pocket.action },
+  overFill: { backgroundColor: pocket.danger },
+  balance: { fontWeight: '700', color: pocket.action },
   panel: { paddingHorizontal: 12, paddingVertical: 8 },
   caption: { color: pocket.muted, fontSize: 13 },
   amount: { fontSize: 34 },
