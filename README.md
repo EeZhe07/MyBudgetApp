@@ -4,6 +4,8 @@
 
 Your cash, bank accounts and e-wallets sit side by side in one Android app. Open it at breakfast to jot down RM5. Come back on Monday to see how much you spent eating out and which payments explain the change.
 
+**Let payment notifications do the typing.** MyBudgetApp turns supported Android payment alerts into drafts in your payment inbox. Check the amount, choose the account and category, then record the payment with a tap.
+
 | Your month at a glance | Record it in your own words | Where the money went |
 | :---: | :---: | :---: |
 | [![Monthly ledger with a budget, daily allowance and recent records](docs/screenshots/monthly-ledger.png)](docs/screenshots/monthly-ledger.png) | [![The helper showing a recorded RM5 breakfast in TnG and an Undo action](docs/screenshots/record-with-ask.png)](docs/screenshots/record-with-ask.png) | [![Insights showing spending by category and a breakdown chart](docs/screenshots/spending-insights.png)](docs/screenshots/spending-insights.png) |
@@ -25,13 +27,20 @@ Your cash, bank accounts and e-wallets sit side by side in one Android app. Open
 >
 > `How much did I spend eating out this week?` · See the total and the records behind it.
 
+## Automatically capture payments from notifications
+
+1. In **Settings**, grant **Notification access**. Open **Payment apps** and enable the providers you use.
+2. When a supported payment alert arrives, open **Payment inbox** to review, edit or decline the draft.
+3. Record the draft to update the relevant account and ledger.
+
+Capture runs on your device and works without an ILMU key. Supported apps include Touch ’n Go, myBSN, HLB Connect, ShopeePay and iFAST Pay. Each provider matches specific notification wording. The latest source also recognizes TNG **ALIPAY+ PAYMENT** alerts such as `You have paid RM0.13 at PINDUODUO` as purchase drafts. The preview APK above predates that rule and the redesigned Settings.
+
 ## What else fits in the ledger?
 
 | If you want to… | Open… |
 | --- | --- |
 | See what you can spend today | **Home** for the monthly budget, remaining balance and daily allowance. |
 | Track savings, debts and balances | **Assets** for accounts and liabilities, or **Savings goals** on Home to track a goal. |
-| Review a supported Android payment alert | **Settings** to enable payment capture, then the payment inbox to review the draft before recording it. |
 | Take your data with you | **Settings → Backups and exports** for a JSON backup, restore or CSV export. |
 | Enter a purchase from the launcher | The Android quick-entry widget or an app shortcut. |
 
@@ -91,15 +100,15 @@ If CMake reports paths longer than 260 characters on Windows, use shorter paths 
 
 ### Emulator checks
 
-1. Restore `redesign-preview.json` on the test installation, or add one account named **Touch ’n Go**. Open **Settings → Touch ’n Go → Replay synthetic TNG samples**. The sample action produces three pending drafts, including two distinct RM8 Demo Cafe payments. Spending changes only after you record a draft.
+1. Restore `redesign-preview.json` on the test installation, or add one account named **Touch ’n Go**. Open **Settings → Payment apps → Replay synthetic TNG samples**. The sample action produces three pending drafts, including two distinct RM8 Demo Cafe payments. Spending changes only after you record a draft.
 2. Tap **Accept** on one RM8 sample. Tap **Decline** on the other. Open **Edit** on the Demo Bookshop sample and close it to check that the draft stays pending. Open it again, change the amount or category and confirm it. Compare Records, the TNG wallet and the **Budget Overview** widget.
 3. Add a manual RM50 transfer from another account to TNG. Spending should still show RM8. Export a JSON backup via the Android share sheet and restore it on the test installation. Compare balances, transfers, categories, goals and the budget.
 
 ### Phone checks
 
-Connect the phone over USB and run the same command with the side-by-side build selected. In Settings, enable Touch ’n Go capture and grant access under **Open notification access**. Return to the home screen before your next ordinary TNG payment.
+Connect the phone over USB and run the same command with the side-by-side build selected. In Settings, enable Touch ’n Go under **Payment apps** and grant access under **Enable notification access**. Return to the home screen before your next TNG payment.
 
-Live capture recognizes the verified English **DuitNow Transfer is successful!** notification. It creates a pending transfer with the captured amount and recipient. Add the TNG wallet and receiving bank as accounts, then choose the destination before confirming. The transfer moves balances and preserves spending totals. Active notifications are checked when the listener reconnects, including after an app update.
+Live capture recognizes the English **DuitNow Transfer is successful!** notification and creates a pending transfer with the captured amount and recipient. Add the TNG wallet and receiving bank as accounts, then choose the destination before confirming. The transfer moves balances and preserves spending totals. A supported TNG **ALIPAY+ PAYMENT** alert creates an expense draft with the amount and merchant. Active notifications are checked when the listener reconnects, including after an app update.
 
 Additional purchase and transfer wording needs a redacted notification sample. An unrecognized alert timestamp means the listener received an alert whose wording has no matching rule yet.
 

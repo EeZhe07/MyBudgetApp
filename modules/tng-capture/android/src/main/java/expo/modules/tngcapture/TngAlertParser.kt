@@ -15,6 +15,7 @@ internal object TngAlertParser {
   private val goPlus = Regex("""\bGO\s*\+""", RegexOption.IGNORE_CASE)
   private val cashMovement = Regex("""\bcash(?:ed)?[-\s]+(?:in|out)\b""", RegexOption.IGNORE_CASE)
   private val paid = Regex("""You have successfully paid RM\s*$amount(?: to $name)?[.!]?""")
+  private val alipayPaid = Regex("""You have paid RM\s*$amount at ([\p{L}\p{M}0-9 .’'&()-]{1,120})""")
   private val ifastPaid = Regex("""Payment successful\. You've paid MYR\s*$amount to ([\p{L}\p{M}0-9 .''&()-]{1,120})\.""")
   private val bsnTitle = Regex("""DuitNow (?:Transfer(?:\s*/\s*DuitNow QR)?|QR)""", RegexOption.IGNORE_CASE)
   private val bsnTransfer = Regex(
@@ -73,6 +74,12 @@ internal object TngAlertParser {
       return payment(match.groupValues[1], null, "transfer")
     }
     if (source == "tng") {
+      if (title == "ALIPAY+ PAYMENT") {
+        val match = alipayPaid.matchEntire(body) ?: return null
+        val merchant = match.groupValues[2].trimEnd('.', ' ')
+        if (merchant.isEmpty()) return null
+        return payment(match.groupValues[1], merchant, "expense")
+      }
       (incomingTng.matchEntire(body) ?: incomingTng.matchEntire(title))?.let { match ->
         return payment(match.groupValues[2], null, "incoming_transfer")
       }

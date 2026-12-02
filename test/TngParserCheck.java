@@ -3,6 +3,13 @@ import expo.modules.tngcapture.TngAlertParser;
 
 class TngParserCheck {
     public static void main(String[] args) {
+        String alipayBody = "You have paid RM0.13 at PINDUODUO";
+        CapturedPayment alipay = parse("ALIPAY+ PAYMENT", alipayBody, false);
+        check(alipay != null && alipay.getAmountSen() == 13 && "expense".equals(alipay.getType())
+                && "PINDUODUO".equals(alipay.getMerchant()), "TNG Alipay+ purchase");
+        check(parse("ALIPAY+ PAYMENT FAILED", alipayBody, false) == null, "Reject failed Alipay+ title");
+        check(TngAlertParser.INSTANCE.parseNotice("ALIPAY+ PAYMENT", alipayBody, "bsn", false) == null,
+                "Alipay+ alert is scoped to TNG");
         CapturedPayment transfer = parse("DuitNow Transfer is successful!",
                 "You have successfully transferred RM 1.00 to TEST RECIPIENT.", false);
         check(transfer != null && transfer.getAmountSen() == 100, "Real transfer amount");
