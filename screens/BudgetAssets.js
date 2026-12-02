@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import BreakdownDonut from './BreakdownDonut';
 import BalanceTrend from './BalanceTrend';
@@ -10,7 +10,8 @@ import { IdentityBadge, MoneyText, PocketIcon, ScreenTitle, SectionHeader, TextA
 
 const accountColors = ['#BD684F', '#659176', '#7D6FA4', '#658AA4', '#AC793D'];
 
-export default function BudgetAssets({ accounts, goals, transactions, onAdd, onAddLiability, onOpen }) {
+export default function BudgetAssets({ accounts, goals, transactions, onAdd, onAddLiability, onOpen, defaultAccountId, onDefault }) {
+  const [choosingDefault, setChoosingDefault] = useState(false);
   const overview = assetOverview(accounts, goals, transactions);
   const liveAccounts = accounts.filter(account => !account.archived);
   const archivedAccounts = accounts.filter(account => account.archived);
@@ -37,6 +38,11 @@ export default function BudgetAssets({ accounts, goals, transactions, onAdd, onA
 
       <View style={styles.section}>
         <SectionHeader title="Your accounts" action={<TextAction icon="plus" label="Add account" onPress={onAdd} />} />
+        {liveAccounts.length > 0 && <TextAction icon="wallet" label={'Helper default · ' +
+          (liveAccounts.find(a => a.id === defaultAccountId)?.name ?? 'Choose account')}
+          onPress={() => setChoosingDefault(!choosingDefault)} />}
+        {choosingDefault && liveAccounts.map(a => <TextAction key={a.id} label={'Use ' + a.name}
+          onPress={() => { onDefault(a.id); setChoosingDefault(false); }} />)}
         {liveAccounts.length === 0 && <TextAction icon="plus" label="Add your first account" onPress={onAdd} />}
         <View style={styles.accountCards}>
           {liveAccounts.map(account => (

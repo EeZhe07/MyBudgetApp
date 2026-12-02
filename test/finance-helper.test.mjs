@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper.js';
+
+const now = new Date(2026, 10, 18, 12);
+const assets = [{ id: 1, name: 'Cash', balance: 100 }, { id: 2, name: 'Touch ’n Go', balance: 50 }];
+const categories = { expense: [
+  { id: 'food', name: 'Food & drinks' }, { id: 'breakfast', name: 'Breakfast' },
+  { id: 'coffee', name: 'Coffee' }, { id: 'groceries', name: 'Groceries' },
+  { id: 'travel', name: 'Transport' },
+], income: [{ id: 'salary', name: 'Salary' }] };
+const context = { assets, categories, defaultAccountId: 1, now };
+const expense = (id, amount, day, categoryId = 'food', extra = {}) => ({
+  id, type: 'expense', amount: -amount, date: day, categoryId, ...extra,
+});
+
+test('offline shorthand maps English, Malay and Chinese meals to the same categories and named wallet', () => {
+  for (const [text, language, categoryId, amount] of [
+    ['Breakfast 5, TNG', 'en', 'breakfast', 5],
+    ['Sarapan RM 5.50, TNG', 'ms', 'breakfast', 5.5],
+    ['早餐5元，TNG', 'zh', 'breakfast', 5],
+    ['Kopi 3 guna TNG', 'ms', 'coffee', 3],
+    ['咖啡 3块，TNG', 'zh', 'coffee', 3],
+    ['Lunch 12, Cash', 'en', 'food', 12],
+  ]) {
+    const intent = shorthandIntent(text, context);
+    assert.equal(intent.language, language, text);
+    const { rows } = prepareHelperEntries(intent, context);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].categoryId, categoryId);
+    assert.equal(rows[0].amount, -amount);
+    assert.equal(rows[0].assetId, text.includes('Cash') ? 1 : 2);
+  }
+  assert.equal(shorthandIntent('Breakfast 5 and coffee 3', context), null);
+  assert.equal(shorthandIntent('Transfer 20 to TNG', context), null);
+});
+
+test('missing accounts use the configured default and explicit unknown accounts ask instead', () => {
+  const intent = shorthandIntent('Breakfast 5', context);
+  assert.equal(prepareHelperEntries(intent, context).rows[0].assetId, 1);
+  assert.equal(prepareHelperEntries(intent, { ...context, defaultAccountId: 2 }).rows[0].assetId, 2);
+  for (const changed of [
+    { ...context, defaultAccountId: null },
+    { ...context, assets: assets.map(asset => ({ ...asset, archived: asset.id === 1 })) },
+  ]) assert.equal(prepareHelperEntries(intent, changed).field, 'accountId');
+  const unknown = shorthandIntent('Breakfast 5, Missing wallet', context);
+  assert.equal(prepareHelperEntries(unknown, context).field, 'accountId');
+});
+
+test('learned categories share multilingual concepts and chosen categories override suggestions', () => {
+  const intent = shorthandIntent('早餐5', context);
+  assert.equal(prepareHelperEntries(intent, { ...context, categoryRules: { 'expense:breakfast': 'food' } }).rows[0].categoryId, 'food');
+  intent.entries[0].chosenCategoryId = 'coffee';
+  assert.equal(prepareHelperEntries(intent, { ...context, categoryRules: { 'expense:breakfast': 'food' } }).rows[0].categoryId, 'coffee');
+});
+
+test('stale categories ask for a current choice and empty active accounts cannot prepare a record', () => {
+  const intent = { entries: [{ type: 'expense', title: 'Lunch', amount: 8, categoryId: 'removed-category' }] };
+  const question = prepareHelperEntries(intent, { ...context, categoryRules: { 'expense:lunch': 'removed-rule' } });
+  assert.equal(question.field, 'chosenCategoryId');
+  assert.deepEqual(question.choices, categories.expense);
+  assert.throws(() => prepareHelperEntries(intent, { ...context, assets: [] }), /eligible account/);
+  assert.throws(() => prepareHelperEntries(intent, { ...context, assets: assets.map(asset => ({ ...asset, archived: true })) }), /eligible account/);
+  assert.throws(() => prepareHelperEntries(intent, { ...context, categories: { expense: [], income: [] } }), /category first/);
+  const zeroBalance = { ...context, assets: assets.map(asset => ({ ...asset, balance: 0 })) };
+  assert.equal(prepareHelperEntries(shorthandIntent('Lunch 8', zeroBalance), zeroBalance).rows[0].amount, -8);
+});
+
+test('a transfer asks for a distinct destination before preparing the whole batch', () => {
+  const intent = { kind: 'record', language: 'en', entries: [
+    { type: 'expense', title: 'Lunch', amount: 8, categoryId: 'food' },
+    { type: 'transfer', title: 'Wallet top-up', amount: 20 },
+  ] };
+  const question = prepareHelperEntries(intent, context);
+  assert.equal(question.index, 1);
+  assert.equal(question.field, 'toAccountId');
+  assert.deepEqual(question.choices.map(item => item.id), [2]);
+  assert.equal(question.rows, undefined);
+  intent.entries[1].toAccountId = 2;
+  const ready = prepareHelperEntries(intent, context);
+  assert.equal(ready.rows.length, 2);
+  assert.deepEqual([ready.rows[1].assetId, ready.rows[1].toAssetId, ready.rows[1].subType], [1, 2, 'internal']);
+  intent.entries[1].toAccountId = 1;
+  const sameAccount = prepareHelperEntries(intent, context);
+  assert.equal(sameAccount.field, 'accountId');
+  assert.deepEqual(sameAccount.choices.map(item => item.id), [2]);
+});
+
+test('invalid amounts and dates are rejected before any entries can be saved', () => {
+  const entry = { type: 'expense', title: 'Lunch', amount: 5, categoryId: 'food' };
+  for (const change of [{ amount: 0 }, { amount: -1 }, { amount: 1.001 }, { amount: NaN }, { date: '2026-11-31' }]) {
+    assert.throws(() => prepareHelperEntries({ entries: [entry, { ...entry, ...change }] }, context));
+  }
+});
+
+test('monthly spending compares equal elapsed periods, names the driver and gives a budget allowance', () => {
+  const current = expense(1, 180, '2026-11-18');
+  const report = spendingReview({ categories, now, period: 'month', monthlyBudgets: { '2026-11': 300 }, transactions: [
+    current, expense(2, 90, '2026-10-18'), expense(3, 900, '2026-10-19'), expense(4, 900, '2026-11-19'),
+    { id: 5, type: 'transfer', amount: 500, date: '2026-11-18' },
+  ] });
+  assert.equal(report.range, '2026-11-01 – 2026-11-18');
+  assert.deepEqual(report.records, [current]);
+  assert.match(report.summary, /RM 180\.00.*RM 90\.00/);
+  assert.match(report.summary, /largest increase was Food & drinks, up RM 90\.00/);
+  assert.match(report.summary, /RM 120\.00.*remains/);
+  assert.match(report.suggestion, /RM 10\.00 per day/);
+});
+
+test('weekly dining includes meals and coffee, excludes groceries, and compares the same weekdays', () => {
+  const meal = expense(1, 20, '2026-11-16');
+  const coffee = expense(2, 5, '2026-11-18', 'coffee');
+  const report = spendingReview({ categories, now, period: 'week', topic: 'dining', transactions: [
+    meal, coffee, expense(3, 100, '2026-11-18', 'groceries'), expense(4, 10, '2026-11-18', 'travel'),
+    expense(5, 10, '2026-11-09'), expense(6, 1000, '2026-11-12'), expense(7, 1000, '2026-11-19'),
+  ] });
+  assert.equal(report.title, 'Eating out');
+  assert.equal(report.range, '2026-11-16 – 2026-11-18');
+  assert.deepEqual(report.records, [meal, coffee]);
+  assert.match(report.summary, /RM 25\.00.*RM 10\.00/);
+  assert.match(report.summary, /rose RM 15\.00/);
+});
+
+test('completed weekly and monthly reports use the whole preceding period and net repayments', () => {
+  const transactions = [expense(1, 30, '2026-11-15', 'food', { reimbursable: true }),
+    { id: 2, type: 'income', amount: 10, date: '2026-11-15', reimbursementFor: 1 },
+    expense(3, 50, '2026-10-31'), expense(4, 999, '2026-11-16')];
+  const weekly = spendingReview({ categories, now, transactions, period: 'last_week' });
+  assert.equal(weekly.range, '2026-11-09 – 2026-11-15');
+  assert.match(weekly.summary, /RM 20\.00/);
+  assert.deepEqual(weekly.records.map(item => item.id), [1]);
+  const monthly = spendingReview({ categories, now, transactions, period: 'last_month', language: 'zh' });
+  assert.equal(monthly.range, '2026-10-01 – 2026-10-31');
+  assert.equal(monthly.title, '每月支出');
+  assert.match(monthly.summary, /RM 50\.00/);
+  assert.deepEqual(monthly.records.map(item => item.id), [3]);
+});

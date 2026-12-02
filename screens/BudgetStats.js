@@ -4,7 +4,7 @@ import { Text } from './PocketText';
 import BreakdownDonut from './BreakdownDonut';
 import JournalPaper from './JournalPaper';
 import { categorySlices, dailySpendingAverage, periodBounds, periodTotals } from '../lib/budget-insights';
-import { ScreenTitle, PocketIcon, categoryLabel, money, pocket, pocketLayout } from './budgetUi';
+import { ScreenTitle, PocketIcon, TextAction, categoryLabel, money, pocket, pocketLayout } from './budgetUi';
 
 const ranges = [['weekly', 'Week'], ['monthly', 'Month'], ['yearly', 'Year']];
 const activityTypes = [['expense', 'Expenses'], ['income', 'Income']];
@@ -39,7 +39,7 @@ export function periodLabel(period, date) {
 }
 
 export default function BudgetStats({
-  transactions, categories, period, date, onPeriod, onDate, onPickPeriod, onCategory,
+  transactions, categories, period, date, onPeriod, onDate, onPickPeriod, onCategory, onReport,
 }) {
   const totals = periodTotals(transactions, period, date);
   const average = dailySpendingAverage(transactions, period, date);
@@ -55,6 +55,10 @@ export default function BudgetStats({
     <ScrollView style={pocketLayout.screen} contentContainerStyle={[pocketLayout.content, pocketLayout.navClearance]}
       showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <ScreenTitle>Insights</ScreenTitle>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+        <TextAction icon="chart" label="Weekly review" onPress={() => onReport('weekly')} />
+        <TextAction icon="calendar" label="Monthly review" onPress={() => onReport('monthly')} />
+      </View>
       <View style={styles.controls}>
         <Segments options={ranges} selected={period} onSelect={onPeriod} />
         <View style={[pocketLayout.card, styles.period]}>

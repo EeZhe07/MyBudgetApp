@@ -4,7 +4,7 @@ module.exports = ({ config }) => {
   const scheme = 'mybudgetapp-test';
   return {
     ...config,
-    name: 'MyBudgetApp Test',
+    name: 'MyBudgetApp',
     scheme,
     android: {
       ...config.android,

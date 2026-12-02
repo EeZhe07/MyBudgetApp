@@ -1,18 +1,77 @@
-# MyBudgetApp
+![MyBudgetApp — From your first kopi to your monthly budget.](docs/screenshots/readme-cover.png)
 
-## Latest APK
+<p align="center"><a href="https://github.com/EeZhe07/MyBudgetApp/releases/download/v1.0.0-preview.1/MyBudgetApp.apk"><strong>Download MyBudgetApp for Android ↓</strong></a> &nbsp; · &nbsp; <a href="https://github.com/EeZhe07/MyBudgetApp/releases/tag/v1.0.0-preview.1">Preview release notes</a></p>
 
-Install `dist/MyBudgetApp-Latest-Android-Phone.apk` on an Android phone. It contains ARM64 and ARMv7 code and installs as **MyBudgetApp Test**. The current file is about 38 MB.
+Your cash, bank accounts and e-wallets sit side by side in one Android app. Open it at breakfast to jot down RM5. Come back on Monday to see how much you spent eating out and which payments explain the change.
 
-The emulator build is `dist/emulator/MyBudgetApp-Latest-Emulator-x86_64.apk`. Build results under `android/app/build` are generated intermediate outputs. Use the named files in `dist` for installation.
+| Your month at a glance | Record it in your own words | Where the money went |
+| :---: | :---: | :---: |
+| [![Monthly ledger with a budget, daily allowance and recent records](docs/screenshots/monthly-ledger.png)](docs/screenshots/monthly-ledger.png) | [![The helper showing a recorded RM5 breakfast in TnG and an Undo action](docs/screenshots/record-with-ask.png)](docs/screenshots/record-with-ask.png) | [![Insights showing spending by category and a breakdown chart](docs/screenshots/spending-insights.png)](docs/screenshots/spending-insights.png) |
 
-An offline Expo budget tracker for expenses, income, account transfers, savings goals and spending reports. SQLite stores the budget on the device. Android includes home-screen widgets for the budget overview and quick entry.
+*Android emulator previews with demo records. Tap an image for the full-size view.*
 
-On first launch, the app imports existing AsyncStorage data from the same installation. If there are no accounts, add an account with an optional opening balance or restore a backup. If you have records stored only in Supabase, download them with your old installation before switching. In **Settings → Backups and exports**, export a version 2 JSON backup or restore a version 1 or 2 backup. Check the backup date and record counts before replacing local data. CSV export is available in the same section.
+## From “breakfast 5, tng” to a balanced wallet
 
-Home shows the budget for the selected month. An older single budget carries over to the migration month. Archived accounts retain their balances and receipts and still count toward net worth.
+1. **Set up your wallets.** Add cash, a bank or an e-wallet in **Assets**, enter an opening balance, then choose **Helper default**. The helper uses that account when you leave the wallet out.
+2. **Tap Ask and type as you speak.** Try `breakfast 5, tng`, `sarapan RM5, TNG` or `早餐 5，TNG`. You can also dictate with your phone keyboard. A clear entry saves immediately. Open **History** to see your message and the recorded entries. Tap a row to edit or **Undo** to reverse the message. History keeps up to 10 messages from the past three days.
+3. **Tell it when money moves.** A salary credits the receiving account. A top-up between two of your own wallets moves the balance across both. If the source is unclear, the helper asks which wallet funded it.
+4. **Find the habit behind the total.** Open **Insights → Weekly review** for the last Monday–Sunday, or **Monthly review** for the last calendar month. See which category changed, read a suggestion based on recorded spending, and open the individual payments.
 
-## Run on Android
+> **Try it in your own words**
+>
+> `午餐 RM12，Grab RM8，都是 TNG` · Record two expenses from the same wallet.
+>
+> `Kenapa bulan ni belanja banyak?` · Compare spending with the previous period.
+>
+> `How much did I spend eating out this week?` · See the total and the records behind it.
+
+## What else fits in the ledger?
+
+| If you want to… | Open… |
+| --- | --- |
+| See what you can spend today | **Home** for the monthly budget, remaining balance and daily allowance. |
+| Track savings, debts and balances | **Assets** for accounts and liabilities, or **Savings goals** on Home to track a goal. |
+| Review a supported Android payment alert | **Settings** to enable payment capture, then the payment inbox to review the draft before recording it. |
+| Take your data with you | **Settings → Backups and exports** for a JSON backup, restore or CSV export. |
+| Enter a purchase from the launcher | The Android quick-entry widget or an app shortcut. |
+
+Existing installations can migrate older on-device AsyncStorage records on first launch. If your records are only in Supabase, download them with the old installation before switching. Restore a version 1, 2 or 3 JSON backup from Settings.
+
+## What works offline?
+
+The ledger and its SQLite database live on your phone. Manual recording, simple meal and coffee shorthand, spending calculations, and the built-in review shortcuts work offline.
+
+Free-form messages in English, Malay, Chinese or a mix use **ILMU GLM‑5.3‑Flash** through a backend on your computer. It sends the message, any clarification turns, the date, and account and category names and IDs. Your balances and transaction history stay on the phone. The backend keeps the API key outside the APK.
+
+## Run it on Android
+
+The preview APK supports ARM64 and ARMv7 Android phones. On first install, Android may ask you to allow installation from your browser. The named local phone build is `dist/MyBudgetApp-Latest-Android-Phone.apk`. It installs as **MyBudgetApp** alongside the original app. Build outputs live outside Git. For a fresh checkout, follow the development instructions below.
+
+<details>
+<summary><strong>Connect the free-form AI helper over USB</strong></summary>
+
+With Node.js 22.13 or newer installed, create `backend/.env` in the checkout. The file is ignored by Git.
+
+```dotenv
+ILMU_API_KEY=your_key_here
+ILMU_MODEL=ilmu-glm-5.3-flash
+```
+
+Connect your phone with USB debugging enabled. In PowerShell, forward the local port and start the server.
+
+```powershell
+adb -d reverse tcp:4319 tcp:4319
+npm.cmd run helper
+```
+
+Keep the server running and the phone connected for free-form requests. Repeat the forwarding command after reconnecting. For an emulator, use `adb -e reverse tcp:4319 tcp:4319`.
+
+</details>
+
+<details>
+<summary><strong>Build from source and run the developer checks</strong></summary>
+
+### Development build
 
 Install Node.js 20.19 or newer, Android Studio with SDK Platform 36 and Platform-Tools, and a compatible JDK (17 is recommended). Put `adb` on PATH. Open an emulator in Android Studio or connect an Android phone with USB debugging enabled. Use a data cable and accept the debugging prompt on the phone. [Expo Android setup](https://docs.expo.dev/get-started/set-up-your-environment/?platform=android&device=physical&mode=development-build&buildEnv=local)
 
@@ -26,7 +85,7 @@ npx.cmd expo prebuild --platform android
 npm.cmd run android -- --device
 ```
 
-Select the emulator first. The environment variable generates **MyBudgetApp Test**, which installs under `com.shingyeeang.mybudgetapp.test` with its own data. Keep the original app installed if it has records you want to preserve. If switching between variants in an existing generated `android` directory, regenerate it with `npx.cmd expo prebuild --clean --platform android` after checking it contains no manual native edits. The app uses a native build and Metro serves JavaScript during debug runs.
+Select the emulator first. The environment variable generates **MyBudgetApp**, which installs under `com.shingyeeang.mybudgetapp.test` with its own data. Keep the original app installed if it has records you want to preserve. If switching between variants in an existing generated `android` directory, regenerate it with `npx.cmd expo prebuild --clean --platform android` after checking it contains no manual native edits. The app uses a native build and Metro serves JavaScript during debug runs.
 
 If CMake reports paths longer than 260 characters on Windows, use shorter paths for the checkout and Gradle cache.
 
@@ -53,7 +112,7 @@ npm.cmd run android -- --device --variant release
 Run the SQLite migration, backup and draft checks from the terminal with Node.js 22.13 or newer.
 
 ```powershell
-node --test test/budget-store.test.mjs test/budget-insights.test.mjs
+node --test test/*.test.mjs
 node test/redesign-fixtures.mjs
 ```
 
@@ -65,4 +124,6 @@ $stdlib = (Get-ChildItem '.expo/android-test/gradle-cache/caches/modules-2/files
 java --class-path "$classes;$stdlib" test/TngParserCheck.java
 ```
 
-The fixture script writes fictional JSON backups to `.expo/redesign-review/fixtures`. Restore them on **MyBudgetApp Test**. Use the synthetic replay for payment drafts, which are cleared when a backup replaces the ledger.
+The fixture script writes fictional JSON backups to `.expo/redesign-review/fixtures`. Restore them on **MyBudgetApp**. Use the synthetic replay for payment drafts, which are cleared when a backup replaces the ledger.
+
+</details>

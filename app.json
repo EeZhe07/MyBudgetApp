@@ -19,7 +19,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#005B54"
+        "backgroundColor": "#D9E8D5"
       },
       "edgeToEdgeEnabled": true,
       "package": "com.shingyeeang.mybudgetapp",
@@ -43,6 +43,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "./plugins/helper-loopback",
       [
         "react-native-android-widget",
         {

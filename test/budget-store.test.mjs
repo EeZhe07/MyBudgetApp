@@ -570,3 +570,69 @@ test('the expense keypad evaluates arithmetic and rejects incomplete entries', (
   assert.ok(Number.isNaN(calculateAmount('8//2')));
   assert.ok(!Number.isFinite(calculateAmount('8/0')));
 });
+
+test('helper batches save and undo all ledger rows atomically, including matched payment drafts', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.restore(data);
+  const draft = { id: 'helper-lunch', amountSen: 800, postedAt: date.getTime(), source: 'tng', type: 'expense' };
+  await store.importDrafts([draft]);
+  const meal = { type: 'expense', title: 'Lunch', amount: -8, assetId: 2, categoryId: 'food',
+    date: date.toISOString(), paymentDraftId: draft.id };
+  const transfer = { type: 'transfer', subType: 'internal', title: 'Top up', amount: 20,
+    assetId: 1, toAssetId: 2, categoryId: 'transfer', date: date.toISOString() };
+
+  // Fail after the balance write so rollback must restore both SQL fields and draft status.
+  const originalRun = db.runAsync;
+  let failTransactions = true;
+  db.runAsync = (statement, ...params) => {
+    if (failTransactions && statement.startsWith('INSERT OR REPLACE INTO budget') && params[0] === 'transactions') {
+      throw new Error('simulated transaction write failure');
+    }
+    return originalRun(statement, ...params);
+  };
+  await assert.rejects(store.changeHelperBatch({ rows: [meal, transfer] }), /simulated transaction write failure/);
+  assert.deepEqual(await store.read(), data);
+  assert.equal((await store.pendingDrafts()).length, 1);
+
+  failTransactions = false;
+  const result = await store.changeHelperBatch({ rows: [meal, transfer] });
+  assert.deepEqual(result.assets.map(asset => asset.balance), [430, 62]);
+  assert.equal(result.saved.length, 2);
+  assert.equal(new Set(result.saved.map(entry => entry.id)).size, 2);
+  assert.ok(result.saved.every(entry => entry.source === 'helper'));
+  assert.equal((await store.pendingDrafts()).length, 0);
+  assert.equal(widgetTotals(await store.read(), date).monthExpense, 8);
+  const savedState = await store.read();
+
+  failTransactions = true;
+  const undoIds = result.saved.map(entry => entry.id);
+  await assert.rejects(store.changeHelperBatch({ undoIds }), /simulated transaction write failure/);
+  assert.deepEqual(await store.read(), savedState);
+  assert.equal((await store.pendingDrafts()).length, 0);
+
+  failTransactions = false;
+  await store.changeHelperBatch({ undoIds });
+  assert.deepEqual(await store.read(), data);
+  assert.equal((await store.pendingDrafts()).length, 1);
+  await assert.rejects(store.changeHelperBatch({ undoIds }), /records have changed/);
+  assert.deepEqual(await store.read(), data);
+  sql.close();
+});
+
+test('a helper batch with a stale account or a linked repayment leaves every record intact', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  await store.restore(data);
+  const meal = { type: 'expense', title: 'Lunch', amount: -8, assetId: 2, categoryId: 'food', date: date.toISOString() };
+  await assert.rejects(store.changeHelperBatch({ rows: [meal, { ...meal, assetId: 'missing' }] }), /accounts or categories changed/);
+  assert.deepEqual(await store.read(), data);
+  const result = await store.changeHelperBatch({ rows: [meal, meal] });
+  const repayment = { id: 'repayment', type: 'income', amount: 2, assetId: 2,
+    date: date.toISOString(), reimbursementFor: result.saved[1].id };
+  await store.save({ transactions: [repayment, ...result.transactions] });
+  const beforeUndo = await store.read();
+  await assert.rejects(store.changeHelperBatch({ undoIds: result.saved.map(entry => entry.id) }), /linked activity/);
+  assert.deepEqual(await store.read(), beforeUndo);
+  sql.close();
+});

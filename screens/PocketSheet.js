@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './PocketText';
 import { PocketIcon, pocket, useReducedMotion } from './budgetUi';
 
-export default function PocketSheet({ title, onClose, children, footer, compact = false }) {
+export default function PocketSheet({ title, onClose, children, footer, compact = false, half = false }) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
@@ -21,10 +21,10 @@ export default function PocketSheet({ title, onClose, children, footer, compact 
 
   return (
     <Modal animationType={reduced ? 'none' : 'slide'} transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" onLayout={event => setHeight(event.nativeEvent.layout.height)}
+      <KeyboardAvoidingView behavior={android ? undefined : 'padding'} onLayout={event => setHeight(event.nativeEvent.layout.height)}
         style={[styles.overlay, !android && { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
-        <View style={[styles.sheet, compact ? styles.compact : styles.full,
-          { paddingBottom: keyboardOpen ? 8 : Math.max(12, compact || !android ? insets.bottom : 0) }]}>
+        <View style={[styles.sheet, half ? { height: keyboardOpen ? '96%' : '56%' } : compact ? styles.compact : styles.full,
+          { paddingBottom: keyboardOpen ? 8 : Math.max(12, insets.bottom) }]}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>{title}</Text>

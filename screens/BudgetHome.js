@@ -8,6 +8,7 @@ import { EmptyState, IdentityBadge, LedgerList, MoneyText, PocketIcon, PrimaryBu
 
 const tabs = [
   ['home', 'Home', 'home'], ['assets', 'Assets', 'wallet'],
+  ['helper', 'Ask', 'chat'],
   ['stats', 'Insights', 'chart'], ['settings', 'Settings', 'settings'],
 ];
 
@@ -23,7 +24,8 @@ export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
           <TouchableOpacity key={id} accessibilityRole="tab" accessibilityState={{ selected: active }}
             onPress={() => onNavigate(id)} style={styles.tab}>
             <View style={[styles.tabIcon, active && styles.activeTab]}>
-              <PocketIcon name={icon} size={20} color={active ? pocket.action : pocket.muted} />
+              {id === 'helper' ? <Image source={require('../assets/kopitiam-cup.png')} style={{ width: 29, height: 25 }} resizeMode="contain" /> :
+                <PocketIcon name={icon} size={20} color={active ? pocket.action : pocket.muted} />}
             </View>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
               style={[styles.tabLabel, active && styles.activeLabel]}>{label}</Text>
@@ -38,7 +40,7 @@ export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
 export default function BudgetHome({
   month, spending, income, cashFlow, budget, allowance, drafts, groups, categories, hasAccounts,
   onMonth, onBudget, onActivity, onInbox, onRecord, onTransaction, recordActions,
-  onGoals, onAddAccount, onRestore,
+  onGoals, onAddAccount, onRestore, reviews = [], onReport,
 }) {
   const current = localDay(month).slice(0, 7) === localDay(new Date()).slice(0, 7);
   const monthLabel = month.toLocaleDateString('en-MY', { month: 'long', ...(current ? {} : { year: 'numeric' }) });
@@ -70,8 +72,8 @@ export default function BudgetHome({
             <Text style={styles.rowTitle}>{monthLabel}</Text>
             <PocketIcon name="down" size={14} color={pocket.muted} />
           </TouchableOpacity>
-          <Image accessible={false} source={require('../assets/ledger-cat.png')} resizeMode="contain"
-            style={[styles.cat, compact && styles.smallCat]} />
+          <Image accessible={false} source={require('../assets/kopitiam-cup.png')} resizeMode="contain"
+            style={[styles.cup, compact && styles.smallCup]} />
           </View>
           <TouchableOpacity accessibilityRole="button" style={styles.summaryLink} onPress={onBudget}>
             <Text style={styles.meta}>{current ? 'Spent this month' : 'Spent in ' + monthLabel}</Text>
@@ -119,6 +121,8 @@ export default function BudgetHome({
           </View>
         )}
 
+        {reviews.map(({ period }) => <TextAction key={period} icon="chart" label={period === 'weekly' ?
+          'Your weekly spending review is ready' : 'Your monthly spending review is ready'} onPress={() => onReport(period)} />)}
         {drafts > 0 && (
           <TouchableOpacity accessibilityRole="button" onPress={onInbox} style={styles.inbox}>
             <PocketIcon name="receipt" color={pocket.action} />
@@ -183,8 +187,8 @@ const styles = StyleSheet.create({
   dateline: { color: pocket.muted, fontSize: 12, fontWeight: '600', marginBottom: 2 },
   goalShortcut: { backgroundColor: pocket.mint, borderRadius: 24, paddingHorizontal: 12 },
   coverTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 8 },
-  cat: { width: 111, height: 97, marginTop: 1, marginBottom: -5, transform: [{ rotate: '4deg' }] },
-  smallCat: { width: 78, height: 76 },
+  cup: { width: 111, height: 97, marginTop: 1, marginBottom: -5, transform: [{ rotate: '4deg' }] },
+  smallCup: { width: 78, height: 76 },
   month: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 7, paddingRight: 5 },
   summary: { padding: 8, backgroundColor: '#F7D8AF', borderColor: '#E9C5A6', borderWidth: 1, borderRadius: 27, overflow: 'hidden' },
   summaryLink: {

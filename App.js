@@ -8,6 +8,9 @@ import * as QuickActions from 'expo-quick-actions';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import FinanceHelper from './screens/FinanceHelper';
+import { interpretMessage } from './lib/ilmu-client';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
@@ -29,7 +32,7 @@ import IconPicker from './screens/IconPicker';
 import PocketSheet from './screens/PocketSheet';
 import ScheduledTransactions from './screens/ScheduledTransactions';
 import { AccountDetail, GoalDetail, Receipt } from './screens/BudgetDetails';
-import { dailyAllowances, periodTotals } from './lib/budget-insights';
+import { dailyAllowances, periodBounds, periodTotals } from './lib/budget-insights';
 import BudgetHome, { BudgetNavigation, SavingsGoals } from './screens/BudgetHome';
 import TransactionEntry, { PaymentInbox } from './screens/TransactionEntry';
 import { IdentityIcon, PocketIcon, TextAction, categoryLabel, dateLabel, groupTransactions, isTngAccount, money,
@@ -194,6 +197,51 @@ function BudgetApp() {
   const [assets, setAssets] = useState([]);
   const [goals, setGoals] = useState([]);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const [helper, setHelper] = useState(null);
+  const [reviewDay, setReviewDay] = useState(() => localDay(new Date()));
+  const [helperSession, setHelperSession] = useState({ language: 'en' });
+  const helperPreferences = useRef(null);
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem('helper-review-settings').then(raw => {
+      if (mounted && raw && !helperPreferences.current) {
+        const settings = JSON.parse(raw);
+        if (settings && typeof settings === 'object') setHelperSession(settings);
+      }
+    }).catch(() => {});
+    let timer;
+    const tick = () => {
+      clearTimeout(timer);
+      const now = new Date();
+      setReviewDay(localDay(now));
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(tick, midnight - now + 100);
+    };
+    tick();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') tick(); });
+    return () => { mounted = false; clearTimeout(timer); subscription.remove(); };
+  }, []);
+  const rememberHelper = patch => {
+    const settings = { ...(helperPreferences.current ?? helperSession), ...patch };
+    helperPreferences.current = settings;
+    setHelperSession(settings);
+    AsyncStorage.setItem('helper-review-settings', JSON.stringify(settings)).catch(() => {});
+  };
+  const reviews = ['weekly', 'monthly'].map(period => {
+    const [boundary] = periodBounds(period, new Date(reviewDay + 'T12:00:00'));
+    const stamp = localDay(boundary);
+    const previous = new Date(boundary.getFullYear(), boundary.getMonth(), boundary.getDate() - 1);
+    const start = localDay(periodBounds(period, previous)[0]);
+    return { period, stamp, available: transactions.some(t => t.type === 'expense' &&
+      transactionDay(t.date) >= start && transactionDay(t.date) < stamp) };
+  });
+  const openReport = period => {
+    rememberHelper({ [period]: reviews.find(r => r.period === period).stamp });
+    setHelper(period);
+  };
+  const defaultAccount = assets.find(a => a.helperDefault && !a.archived);
+  const categoryRules = Object.fromEntries(['expense', 'income'].flatMap(type =>
+    categories[type].flatMap(c => (Array.isArray(c.helperConcepts) ? c.helperConcepts : []).map(word => [type + ':' + word, c.id]))));
   const activeAsset = assets.find(asset => asset.id === activeAssetId);
   const activeGoal = goals.find(goal => goal.id === activeGoalId);
   const activeTransaction = transactions.find(entry => entry.id === receiptRoute?.id);
@@ -338,6 +386,43 @@ function BudgetApp() {
   const saveAssets = data => persist({ assets: data });
   const saveGoals = data => persist({ goals: data });
   const saveCategories = data => persist({ categories: data });
+
+  const changeDefault = async id => {
+    if (savingTransaction.current) return;
+    savingTransaction.current = true;
+    try {
+      const updated = assets.map(a => ({ ...a, helperDefault: a.id === id && !a.archived }));
+      if (await saveAssets(updated)) setAssets(updated);
+    } finally { savingTransaction.current = false; }
+  };
+  const helperBatch = async (rows, undoIds) => {
+    if (savingTransaction.current) throw new Error('Another record is being saved. Please try again.');
+    savingTransaction.current = true;
+    try {
+      if (rows) {
+        const pending = await budgetStore.pendingDrafts();
+        const used = new Set();
+        for (const row of rows) {
+          if (row.type !== 'expense' || !isTngAccount(row.assetName)) continue;
+          const matches = pending.filter(d => !used.has(d.id) && d.source === 'tng' && d.type === 'expense' &&
+            d.amountSen === Math.round(-row.amount * 100) && localDay(new Date(d.postedAt)) === transactionDay(row.date));
+          for (const match of matches) {
+            const choice = await new Promise(resolve => Alert.alert('Matching TNG payment',
+              [row.title, money(-row.amount), match.merchant, new Date(match.postedAt).toLocaleTimeString()].filter(Boolean).join(' · '),
+              [{ text: 'Cancel', onPress: () => resolve('cancel') }, { text: 'Separate payment', onPress: () => resolve('skip') },
+                { text: 'Use this payment', onPress: () => resolve('use') }], { cancelable: true, onDismiss: () => resolve('cancel') }));
+            if (choice === 'cancel') throw new Error('Recording cancelled.');
+            if (choice === 'use') { row.paymentDraftId = match.id; used.add(match.id); break; }
+          }
+        }
+      }
+      const result = await budgetStore.changeHelperBatch({ rows, undoIds });
+      setTransactions(result.transactions);
+      setAssets(result.assets);
+      budgetStore.pendingDrafts().then(setDrafts).catch(() => {});
+      return result.saved;
+    } finally { savingTransaction.current = false; }
+  };
 
   useEffect(() => {
     if (storageStatus !== 'ready' || !recurringRules.length) return;
@@ -962,12 +1047,20 @@ function BudgetApp() {
       ? transactions.map(t => t.id === editingId ? transaction : t)
       : [transaction, ...transactions];
     const rememberAccount = editingId == null && draftId == null && fundingGoalId == null;
+    const learn = oldTransaction?.helperConcept && oldTransaction.type === type && category &&
+      oldTransaction.categoryId !== category.id;
+    const learnedCategories = learn && { ...categories, [type]: categories[type].map(c => {
+      const words = (Array.isArray(c.helperConcepts) ? c.helperConcepts : []).filter(word => word !== oldTransaction.helperConcept);
+      if (c.id === category.id) words.push(oldTransaction.helperConcept);
+      return { ...c, helperConcepts: words };
+    }) };
 
     savingTransaction.current = true;
     try {
       const saved = await persist({
         ...ledger,
         transactions: updatedTransactions,
+        ...(learn && { categories: learnedCategories }),
         ...(rememberAccount ? { lastAsset: selectedAssetId } : {}),
       }, draftId, pair ? { outgoingId: pair.outgoing.id, incomingId: pair.incoming.id, transactionId: transaction.id } : null);
       if (saved === false && draftId) {
@@ -982,6 +1075,7 @@ function BudgetApp() {
         return;
       }
       if (!saved) return;
+      if (learn) setCategories(learnedCategories);
       if (rememberAccount) lastUsedAssetId.current = selectedAssetId;
       if (draftId) setDrafts(current => current.filter(draft => draft.id !== draftId && draft.id !== pair?.incoming.id));
       setAssets(ledger.assets);
@@ -1251,6 +1345,7 @@ function BudgetApp() {
                 month={currentMonth} spending={homeSpending} budget={monthlyBudget} allowance={allowance[0]} hasAccounts={hasAccounts}
                 income={homeTotals.income} cashFlow={homeTotals.cashFlow}
                 drafts={drafts.length} groups={homeGroups} categories={categories}
+                reviews={reviews.filter(r => r.available && helperSession[r.period] !== r.stamp)} onReport={openReport}
                 onMonth={() => setMonthModalVisible(true)}
                 onBudget={() => setCurrentPage('budget')}
                 onActivity={() => openActivity()}
@@ -1281,6 +1376,7 @@ function BudgetApp() {
             (currentPage === 'transaction_detail' && receiptBack === 'activity' && activityBack === 'stats')) && (
             <View style={[styles.route, currentPage !== 'stats' && styles.hiddenRoute]}>
               <BudgetStats transactions={transactions} categories={categories}
+                onReport={openReport}
                 period={statsRange} date={statsDate}
                 onPeriod={setStatsRange} onDate={setStatsDate}
                 onCategory={(type, category) => openActivity({ from: 'stats', period: statsRange, date: statsDate, type, category })}
@@ -1303,6 +1399,7 @@ function BudgetApp() {
           {(tabPage === 'assets' || tabPage === 'asset_detail') && (
             <View style={[styles.route, currentPage !== 'assets' && styles.hiddenRoute]}>
               <BudgetAssets accounts={assets} goals={goals} transactions={transactions} onAdd={openNewAccount}
+                defaultAccountId={defaultAccount?.id} onDefault={changeDefault}
                 onAddLiability={() => openNewAccount('liability')}
                 onOpen={item => { setActiveAssetId(item.id); setCurrentPage('asset_detail'); }} />
             </View>
@@ -1345,11 +1442,18 @@ function BudgetApp() {
         {/* Footer Navigation */}
         <BudgetNavigation
           page={tabPage === 'activity' ? activityBack : tabPage}
-          onNavigate={page => { Keyboard.dismiss(); setCurrentPage(page); }}
+          onNavigate={page => { Keyboard.dismiss(); if (page === 'helper') setHelper('compose'); else setCurrentPage(page); }}
           inset={insets.bottom}
         />
 
         {/* --- Modals --- */}
+        {helper && <FinanceHelper assets={assets} categories={categories} transactions={transactions}
+          monthlyBudgets={monthlyBudgets} defaultAccountId={defaultAccount?.id} categoryRules={categoryRules}
+          initialLanguage={helperSession.language} onLanguage={language => rememberHelper({ language })}
+          initialReport={helper === 'compose' ? undefined : helper} onClose={() => setHelper(null)}
+          onInterpret={(message, history) => interpretMessage(message, history, assets, categories)}
+          onSave={rows => helperBatch(rows.map(r => ({ ...r })), null)} onUndo={ids => helperBatch(null, ids)}
+          onEdit={entry => { setHelper(null); openEditTransactionModal(entry); }} />}
         {assetModalVisible && (
           <PocketSheet compact title={adjustingAsset ? 'Adjust balance' : editingAssetId != null ? 'Edit account' : 'New account'}
             onClose={closeAccountSheet}
