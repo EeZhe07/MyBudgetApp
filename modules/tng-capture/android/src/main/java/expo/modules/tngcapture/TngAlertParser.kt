@@ -37,6 +37,18 @@ internal object TngAlertParser {
   private val formatMarks = Regex("""\p{Cf}""")
   private val spaces = Regex("""[\s\p{Zs}]+""")
 
+  // Only currency amounts and transaction vocabulary may leave the device.
+  private val secret = Regex("""\b(?:otp|tac|pin|passcode|password|verification|authenticate|authentication|authori[sz]ation code|one[- ]time|security code|kod pengesahan)\b""", RegexOption.IGNORE_CASE)
+  private val evidence = Regex("""\b(?:RM|MYR)\s*\d+(?:,\d{3})*(?:\.\d{1,2})?(?![\d.,]\d)|\b(?:paid|payment|purchase|spent|charged|debit(?:ed)?|credit(?:ed)?|received|sent|from|to|you|your|account|wallet|transfer(?:red)?|deposit(?:ed)?|withdrawal|top|up|reload(?:ed)?|salary|refund(?:ed)?|duitnow|qr|bill|card|balance|available|remaining|of|for|by|was|is|has|been|successful(?:ly)?|completed|unsuccessful|unpaid|not|never|will|if|please|request(?:ed)?|pending|failed|declined|rejected|cancelled|reversed|due|scheduled|offer|promo|cashback|voucher|reward|bayaran|dibayar|berjaya|diterima|terima|masuk|keluar|pindahan|dikreditkan|didebitkan|baki|gagal|belum|akan)\b""", RegexOption.IGNORE_CASE)
+
+  fun aiEvidence(title: String, body: String): String? {
+    val notice = cleanNotice("$title $body", "bsn")
+    if (secret.containsMatchIn(notice) || unsafeTitle.containsMatchIn(notice) || promotionWords.containsMatchIn(notice)) return null
+    val tokens = evidence.findAll(notice).map { it.value }.toList()
+    if (tokens.size > 120 || tokens.none { it.first().isLetter() && it.last().isDigit() }) return null
+    return tokens.joinToString(" ").takeIf { it.length <= 1600 }
+  }
+
   fun isGoPlusCashMovement(title: String, body: String): Boolean {
     val notice = "$title $body"
     return goPlus.containsMatchIn(notice) && cashMovement.containsMatchIn(notice)

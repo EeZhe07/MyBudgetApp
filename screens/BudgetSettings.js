@@ -20,8 +20,8 @@ function ActionRow({ icon, label, description, onPress, divided, expanded }) {
 }
 
 export default function BudgetSettings({
-  capture, captureError, drafts, onToggle, onSettings, onReplay, onRefresh,
-  onInbox, onBackup, onRestore, onExportCsv, onSchedules,
+  capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
+  onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
@@ -75,6 +75,14 @@ export default function BudgetSettings({
                     </View>
                   );
                 })}
+                {typeof capture.aiEnabled === 'boolean' && <View style={[styles.sourceRow, styles.divider]}>
+                  <View style={styles.grow}>
+                    <Text style={styles.rowTitle}>AI for unfamiliar alerts</Text>
+                    <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through your connected helper. Review suggested payments and money received in your inbox.</Text>
+                  </View>
+                  <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle} />
+                </View>}
+                {aiCaptureError && <TextAction label="AI unavailable · retry queued alerts" onPress={onRefresh} />}
                 {sourcesOpen && onReplay && <TextAction label="Replay synthetic TNG samples" onPress={onReplay} />}
               </View>
             </>
@@ -92,6 +100,7 @@ export default function BudgetSettings({
         <SectionHeader title="Ledger" />
         <View style={[pocketLayout.card, styles.list]}>
           <ActionRow icon="calendar" label="Scheduled transactions" description="Recurring bills, income and top-ups" onPress={onSchedules} />
+          <ActionRow icon="upload" label="Import transactions" description="Add records from a CSV, XML, or Excel export" onPress={onImport} divided />
         </View>
       </View>
 

@@ -3,6 +3,9 @@ import expo.modules.tngcapture.TngAlertParser;
 
 class TngParserCheck {
     public static void main(String[] args) {
+        check("account credited RM 39.20".equals(TngAlertParser.INSTANCE.aiEvidence("Alex 123456", "account 1234 credited RM 39.20")), "Only transaction words and amounts reach AI");
+        check(TngAlertParser.INSTANCE.aiEvidence("OTP", "Pay RM 39.20 with 123456") == null, "Skip code notices");
+        check(TngAlertParser.INSTANCE.aiEvidence("Promotion", "Get RM 8.00") == null, "Skip promotions");
         String alipayBody = "You have paid RM0.13 at PINDUODUO";
         CapturedPayment alipay = parse("ALIPAY+ PAYMENT", alipayBody, false);
         check(alipay != null && alipay.getAmountSen() == 13 && "expense".equals(alipay.getType())

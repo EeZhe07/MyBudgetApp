@@ -64,7 +64,10 @@ With Node.js 22.13 or newer installed, create `backend/.env` in the checkout. Th
 ```dotenv
 ILMU_API_KEY=your_key_here
 ILMU_MODEL=ilmu-glm-5.3-flash
+ILMU_VISION_MODEL=ilmu-vision-v1.3
 ```
+
+The text helper uses `ILMU_MODEL`; receipt and statement images use the separate vision model. The default is `ilmu-vision-v1.3`.
 
 Connect your phone with USB debugging enabled. In PowerShell, forward the local port and start the server.
 

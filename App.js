@@ -10,7 +10,9 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FinanceHelper from './screens/FinanceHelper';
-import { interpretMessage } from './lib/ilmu-client';
+import ImportTransactions from './screens/ImportTransactions';
+import { classifyNotice, extractTransactions, interpretMessage } from './lib/ilmu-client';
+import { draftsFromExtract, flagDuplicates, toReviewDrafts } from './lib/import-transactions';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
@@ -118,6 +120,7 @@ function BudgetApp() {
   const lastUsedAssetId = useRef(null);
   const [draftId, setDraftId] = useState(null);
   const [captureStatus, setCaptureStatus] = useState(null);
+  const [aiCaptureError, setAiCaptureError] = useState(false);
   const [captureError, setCaptureError] = useState(false);
   const savingTransaction = useRef(false);
   const refreshingCapture = useRef(null);
@@ -143,6 +146,8 @@ function BudgetApp() {
   const viewingRecurring = currentPage === 'recurring';
   const openRecordSwipe = useRef(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [importPageVisible, setImportPageVisible] = useState(false);
+  const [importPendingFile, setImportPendingFile] = useState(null);
   const [statsDate, setStatsDate] = useState(new Date());
   const [statsRange, setStatsRange] = useState('monthly'); // 'weekly' | 'monthly' | 'yearly'
 
@@ -315,9 +320,9 @@ function BudgetApp() {
   const [newCatAppearance, setNewCatAppearance] = useState(() => categoryAppearance());
 
   // Budget State (Phase 15)
+  const [categoryBudgets, setCategoryBudgets] = useState({});
   const [monthlyBudgets, setMonthlyBudgets] = useState({});
-  const [budgetModalVisible, setBudgetModalVisible] = useState(false);
-  const [newBudgetAmount, setNewBudgetAmount] = useState('');
+  const [budgetEditor, setBudgetEditor] = useState(null);
 
   useEffect(() => {
     loadData();
@@ -364,6 +369,7 @@ function BudgetApp() {
       setAssets(loadedAssets);
       setGoals(data.goals ?? []);
       setCategories(data.categories ?? DEFAULT_CATEGORIES);
+      setCategoryBudgets(data.categoryBudgets ?? {});
       setMonthlyBudgets(data.monthlyBudgets ?? {});
       const lastAsset = loadedAssets.find(asset => !asset.archived && String(asset.id) === String(data.lastAsset));
       lastUsedAssetId.current = lastAsset?.id ?? loadedAssets.find(asset => !asset.archived)?.id ?? null;
@@ -424,6 +430,23 @@ function BudgetApp() {
     } finally { savingTransaction.current = false; }
   };
 
+  // Atomic batch import shared by the chat attachment flow and Settings import.
+  // Runs through changeHelperBatch so balances, budgets and category rules all
+  // update together, and one tap guard prevents double saves.
+  const importBatch = async entries => {
+    if (savingTransaction.current) throw new Error('Another record is being saved. Please try again.');
+    savingTransaction.current = true;
+    try {
+      const result = await budgetStore.changeHelperBatch({
+        rows: entries.map(entry => ({ ...entry, title: entry.title, note: entry.title, concept: 'import' })),
+        limit: 60, source: 'import',
+      });
+      setTransactions(result.transactions);
+      setAssets(result.assets);
+      return result.saved;
+    } finally { savingTransaction.current = false; }
+  };
+
   useEffect(() => {
     if (storageStatus !== 'ready' || !recurringRules.length) return;
     const post = async () => {
@@ -464,13 +487,31 @@ function BudgetApp() {
     if (refreshingCapture.current) return refreshingCapture.current;
     const refresh = (async () => {
       try {
-        const queue = Object.values(JSON.parse(await tngCapture.readQueue()));
-        if (queue.length) {
-          await budgetStore.importDrafts(queue);
-          await tngCapture.acknowledge(queue.map(draft => draft.id));
-        }
+        const importQueue = async () => {
+          const queue = Object.values(JSON.parse(await tngCapture.readQueue()));
+          if (queue.length) {
+            await budgetStore.importDrafts(queue);
+            await tngCapture.acknowledge(queue.map(draft => draft.id));
+          }
+        };
+        await importQueue();
         setDrafts(await budgetStore.pendingDrafts());
-        setCaptureStatus(await tngCapture.status());
+        const status = await tngCapture.status();
+        setCaptureStatus(status);
+        setAiCaptureError(false);
+        if (status.aiEnabled) {
+          try {
+            const notices = Object.values(JSON.parse(await tngCapture.aiPending()));
+            for (const notice of notices) {
+              const current = JSON.parse(await tngCapture.aiPending())[notice.id];
+              if (current?.evidence !== notice.evidence) continue;
+              const result = await classifyNotice(notice.evidence);
+              await tngCapture.resolveAi(notice.id, notice.evidence, result.type, result.amountSen ?? 0);
+              await importQueue();
+            }
+          } catch { setAiCaptureError(true); }
+          setDrafts(await budgetStore.pendingDrafts());
+        }
         setCaptureError(false);
       } catch {
         setCaptureError(true);
@@ -545,7 +586,7 @@ function BudgetApp() {
     setFundingGoalId(null);
     setEditingId(null);
     setType(nextType);
-    setToAssetId(incoming || pair?.incoming.source === 'tng' ? draftAccount?.id ?? null : null);
+    setToAssetId((incoming && draft.source === 'tng') || pair?.incoming.source === 'tng' ? draftAccount?.id ?? null : null);
     setAmount(fields.amount);
     setNote(fields.note);
     setTransactionDate(fields.transactionDate);
@@ -557,7 +598,7 @@ function BudgetApp() {
 
   const chooseReceivedMoneySource = source => {
     if (receivedMoneySource === source) return;
-    const walletId = (type === 'transfer' ? toAssetId : selectedAssetId) ?? draftAccount?.id ?? null;
+    const walletId = (type === 'transfer' ? toAssetId : selectedAssetId) ?? (activePaymentDraft?.source === 'tng' ? draftAccount?.id : null) ?? null;
     setReceivedMoneySource(source);
     setReimbursementFor(null);
     setType(source === 'transfer' ? 'transfer' : 'income');
@@ -671,13 +712,14 @@ function BudgetApp() {
   useEffect(() => { openRecordSwipe.current?.(); }, [currentPage]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (importPageVisible) { setImportPageVisible(false); setImportPendingFile(null); return true; }
       if (currentPage === 'home') return false;
       const previous = { transaction_detail: receiptBack, activity: activityBack, asset_detail: 'assets', goal_detail: 'goals', recurring: 'settings' };
       setCurrentPage(previous[currentPage] ?? 'home');
       return true;
     });
     return () => subscription.remove();
-  }, [currentPage, receiptBack, activityBack]);
+  }, [currentPage, receiptBack, activityBack, importPageVisible]);
 
   const openReceipt = (entry, from = currentPage) => {
     Keyboard.dismiss();
@@ -698,11 +740,6 @@ function BudgetApp() {
   const homeTotals = periodTotals(transactions, 'monthly', currentMonth, reimbursements);
   const homeSpending = homeTotals.expense;
   const allowance = dailyAllowances(currentMonth, monthlyBudget, homeSpending);
-  const editBudget = () => {
-    setNewBudgetAmount(monthlyBudget > 0 ? String(monthlyBudget) : '');
-    setBudgetModalVisible(true);
-  };
-
   const openNewTransaction = (template, accountId, goalId = null) => {
     if (savingTransaction.current) return;
     clearEntryExtras();
@@ -967,9 +1004,8 @@ function BudgetApp() {
   }, quickPayment) => {
     if (savingTransaction.current) return;
     const pair = !quickPayment && draftId ? pairedTransfer : null;
-    const incomingTng = !quickPayment && activePaymentDraft?.source === 'tng' &&
-      activePaymentDraft.type === 'incoming_transfer' && !pair;
-    if (incomingTng && (!receivedMoneySource ||
+    const incomingReceipt = !quickPayment && activePaymentDraft?.type === 'incoming_transfer' && !pair;
+    if (incomingReceipt && (!receivedMoneySource ||
         (receivedMoneySource === 'repayment' && reimbursementFor == null))) {
       showAlert('Review received money', receivedMoneySource ? 'Choose the expense being repaid.' : 'Choose where the money came from.');
       return;
@@ -1006,7 +1042,7 @@ function BudgetApp() {
       return;
     }
     const categoryList = categories[type] ?? DEFAULT_CATEGORIES[type];
-    const receivedRepayment = incomingTng && receivedMoneySource === 'repayment';
+    const receivedRepayment = incomingReceipt && receivedMoneySource === 'repayment';
     if (draftId && !isTransfer && !receivedRepayment && !categoryList.some(item => item.id === selectedCategory?.id)) {
       showAlert('Choose a category', 'Select the category for this payment.');
       return;
@@ -1288,6 +1324,8 @@ function BudgetApp() {
     <BudgetSettings
       capture={captureStatus}
       captureError={captureError}
+      aiCaptureError={aiCaptureError}
+      onAiToggle={enabled => captureAction(() => tngCapture.setAiEnabled(enabled))}
       drafts={drafts}
       onToggle={(source, enabled) => captureAction(() => tngCapture.setEnabled(source, enabled))}
       onSettings={() => captureAction(() => tngCapture.openSettings())}
@@ -1299,7 +1337,7 @@ function BudgetApp() {
           const stored = await budgetStore.read();
           const missingImages = await exportBudgetBackup({
             transactions: [], assets: [], goals: [], categories: DEFAULT_CATEGORIES,
-            monthlyBudgets: {}, recurringRules: [], lastAsset: null, ...stored,
+            monthlyBudgets: {}, categoryBudgets: {}, recurringRules: [], lastAsset: null, ...stored,
           });
           if (missingImages) showAlert('Some goal pictures were unavailable', 'The backup file includes the goal records and any available pictures.');
         } catch (error) {
@@ -1308,6 +1346,7 @@ function BudgetApp() {
       }}
       onRestore={restoreBackup}
       onExportCsv={exportToCSV}
+      onImport={() => setImportPageVisible(true)}
       onSchedules={() => setCurrentPage('recurring')}
     />
   );
@@ -1337,7 +1376,12 @@ function BudgetApp() {
       <SafeAreaView style={{ flex: 1, paddingTop: androidTopInset }}
         edges={Platform.OS === 'android' ? ['left', 'right'] : ['top', 'left', 'right']}>
         <StatusBar style="dark" />
-
+        {importPageVisible ? (
+          <ImportTransactions assets={assets} categories={categories} transactions={transactions}
+            defaultAccountId={defaultAccount?.id} initialFile={importPendingFile?.file} initialMessage={importPendingFile?.message}
+            onImport={async entries => { const saved = await importBatch(entries); if (importPendingFile?.file) { setImportPageVisible(false); setImportPendingFile(null); } return saved; }}
+            onBack={() => { setImportPageVisible(false); setImportPendingFile(null); }} />
+        ) : <>
         <View style={{ flex: 1 }}>
           {(tabPage === 'home' || tabPage === 'budget' || tabPage === 'goals' || tabPage === 'goal_detail' || (tabPage === 'activity' && activityBack === 'home')) && (
             <View style={[styles.route, currentPage !== 'home' && styles.hiddenRoute]}>
@@ -1358,9 +1402,9 @@ function BudgetApp() {
           )}
           {(tabPage === 'budget' || (tabPage === 'activity' && activityBack === 'budget')) && (
             <View style={[styles.route, currentPage !== 'budget' && styles.hiddenRoute]}>
-              <BudgetPlan month={currentMonth} budget={monthlyBudget} allowance={allowance} transactions={homeTransactions} categories={categories}
+              <BudgetPlan limits={categoryBudgets[monthKey] ?? {}} month={currentMonth} budget={monthlyBudget} allowance={allowance} transactions={homeTransactions} categories={categories}
                 reimbursements={reimbursements}
-                onMonth={() => setMonthModalVisible(true)} onEdit={editBudget} onBack={() => setCurrentPage('home')}
+                onMonth={() => setMonthModalVisible(true)} onEdit={setBudgetEditor} onBack={() => setCurrentPage('home')}
                 onCategory={category => openActivity({ from: 'budget', type: 'expense', category })}
                 onOpen={openReceipt} recordActions={recordActions} />
             </View>
@@ -1447,12 +1491,15 @@ function BudgetApp() {
         />
 
         {/* --- Modals --- */}
-        {helper && <FinanceHelper assets={assets} categories={categories} transactions={transactions}
+        {helper && !importPageVisible && <FinanceHelper assets={assets} categories={categories} transactions={transactions}
           monthlyBudgets={monthlyBudgets} defaultAccountId={defaultAccount?.id} categoryRules={categoryRules}
           initialLanguage={helperSession.language} onLanguage={language => rememberHelper({ language })}
           initialReport={helper === 'compose' ? undefined : helper} onClose={() => setHelper(null)}
           onInterpret={(message, history) => interpretMessage(message, history, assets, categories)}
+          onExtract={extractTransactions}
+          onImportFile={({ name, uri, mimeType, message }) => { setImportPendingFile({ file: { name, uri, mimeType }, message }); setImportPageVisible(true); }}
           onSave={rows => helperBatch(rows.map(r => ({ ...r })), null)} onUndo={ids => helperBatch(null, ids)}
+          onSaveImport={importBatch}
           onEdit={entry => { setHelper(null); openEditTransactionModal(entry); }} />}
         {assetModalVisible && (
           <PocketSheet compact title={adjustingAsset ? 'Adjust balance' : editingAssetId != null ? 'Edit account' : 'New account'}
@@ -1680,17 +1727,20 @@ function BudgetApp() {
               setMonthModalVisible(false);
             }} />
         )}
-        {budgetModalVisible && (
-          <BudgetLimit value={newBudgetAmount} onChange={setNewBudgetAmount}
-            onClose={() => setBudgetModalVisible(false)} onSave={async amount => {
+        {budgetEditor && (
+          <BudgetLimit categories={categories.expense} limits={categoryBudgets[monthKey] ?? {}} editor={budgetEditor} budget={monthlyBudget}
+            onClose={() => setBudgetEditor(null)} onSave={async (amount, limits) => {
               if (savingTransaction.current) return;
               savingTransaction.current = true;
               try {
                 const budgets = { ...monthlyBudgets, [monthKey]: cents(amount) };
                 if (budgets[monthKey] <= 0) delete budgets[monthKey];
-                if (!await persist({ monthlyBudgets: budgets })) return;
+                const allocations = { ...categoryBudgets, [monthKey]: limits };
+                if (!Object.keys(limits).length) delete allocations[monthKey];
+                if (!await persist({ monthlyBudgets: budgets, categoryBudgets: allocations })) return;
+                setCategoryBudgets(allocations);
                 setMonthlyBudgets(budgets);
-                setBudgetModalVisible(false);
+                setBudgetEditor(null);
               } finally {
                 savingTransaction.current = false;
               }
@@ -1699,6 +1749,7 @@ function BudgetApp() {
 
         <CustomAlert reduced={reduced} visible={alertVisible} title={alertConfig.title} message={alertConfig.message}
           buttons={alertConfig.buttons} onClose={() => setAlertVisible(false)} />
+        </>}
       </SafeAreaView>
     </View>
   );

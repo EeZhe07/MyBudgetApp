@@ -31,6 +31,7 @@ class TngCaptureModule : Module() {
       mapOf(
         "granted" to granted,
         "canReplay" to canReplay(context),
+        "aiEnabled" to CaptureQueue.aiEnabled(context),
         "sources" to CaptureQueue.statuses(context)
       )
     }
@@ -40,6 +41,11 @@ class TngCaptureModule : Module() {
     AsyncFunction("openSettings") {
       context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    AsyncFunction("setAiEnabled") { enabled: Boolean -> CaptureQueue.setAiEnabled(context, enabled) }
+    AsyncFunction("aiPending") { CaptureQueue.aiPending(context) }
+    AsyncFunction("resolveAi") { id: String, evidence: String, type: String, amountSen: Int ->
+      CaptureQueue.resolveAi(context, id, evidence, type, amountSen)
     }
     AsyncFunction("readQueue") {
       CaptureQueue.read(context)
