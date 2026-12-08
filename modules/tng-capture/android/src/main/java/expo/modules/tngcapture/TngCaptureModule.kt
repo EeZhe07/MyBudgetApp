@@ -1,12 +1,17 @@
 package expo.modules.tngcapture
 
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.UUID
@@ -30,9 +35,50 @@ class TngCaptureModule : Module() {
       }
       mapOf(
         "granted" to granted,
+        "connected" to TngNotificationListener.connected,
+        "batteryUnrestricted" to context.getSystemService(PowerManager::class.java)
+          .isIgnoringBatteryOptimizations(context.packageName),
+        // Xiaomi, Redmi and POCO block apps from starting in the background unless Autostart is on,
+        // which stops Android from delivering notifications to the listener.
+        "needsAutostart" to (Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")),
         "canReplay" to canReplay(context),
+        "aiEnabled" to CaptureQueue.aiEnabled(context),
+        "aiQueued" to CaptureQueue.aiPendingCount(context),
         "sources" to CaptureQueue.statuses(context)
       )
+    }
+    // Forces Android to bind the listener again when access is granted but no alerts arrive.
+    AsyncFunction("reconnect") {
+      val context = context
+      val component = ComponentName(context, TngNotificationListener::class.java)
+      val packages = context.packageManager
+      packages.setComponentEnabledSetting(component,
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+      packages.setComponentEnabledSetting(component,
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+      NotificationListenerService.requestRebind(component)
+    }
+    AsyncFunction("openBatterySettings") {
+      context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    AsyncFunction("openAutostartSettings") {
+      val context = context
+      val autostart = Intent().setComponent(ComponentName("com.miui.securitycenter",
+        "com.miui.permcenter.autostart.AutoStartManagementActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try {
+        context.startActivity(autostart)
+      } catch (_: ActivityNotFoundException) {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      } catch (_: SecurityException) {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      }
+    }
+    AsyncFunction("openAppInfo") {
+      context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     AsyncFunction("setEnabled") { source: String, enabled: Boolean ->
       CaptureQueue.setEnabled(context, source, enabled)
@@ -40,6 +86,11 @@ class TngCaptureModule : Module() {
     AsyncFunction("openSettings") {
       context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    AsyncFunction("setAiEnabled") { enabled: Boolean -> CaptureQueue.setAiEnabled(context, enabled) }
+    AsyncFunction("aiPending") { CaptureQueue.aiPending(context) }
+    AsyncFunction("resolveAi") { id: String, evidence: String, type: String, amountSen: Int ->
+      CaptureQueue.resolveAi(context, id, evidence, type, amountSen)
     }
     AsyncFunction("readQueue") {
       CaptureQueue.read(context)

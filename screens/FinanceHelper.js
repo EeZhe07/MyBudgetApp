@@ -1,11 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { helperHistoryKey, recentHelperMessages } from '../lib/helper-history';
-import { ActivityIndicator, Image, Keyboard, Modal, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, Modal, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Text, TextInput } from './PocketText';
 import { money, PocketIcon, pocket, TextAction } from './budgetUi';
 import { helperText, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper';
+import { draftsFromExtract, flagDuplicates, toReviewDrafts } from '../lib/import-transactions';
+import ImportReview from './ImportReview';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { aiImageSize } from '../lib/ai-image';
+
+async function shrinkForAi(asset) {
+  const context = ImageManipulator.manipulate(asset.uri);
+  const size = aiImageSize(asset.width, asset.height);
+  if (size) context.resize(size);
+  const rendered = await context.renderAsync();
+  const saved = await rendered.saveAsync({ compress: 0.75, format: SaveFormat.JPEG, base64: true });
+  if (!saved.base64) throw new Error('Image could not be encoded');
+  return saved;
+}
 
 function actionLabel(language, key) {
   const labels = {
@@ -13,8 +30,35 @@ function actionLabel(language, key) {
     undone: ['Undone', 'Dibatalkan', '已撤销'], recorded: ['Recorded', 'Direkodkan', '已记录'],
     records: ['View records', 'Lihat rekod', '查看明细'], hide: ['Hide records', 'Tutup rekod', '收起明细'],
     input: ['Message', 'Mesej', '消息'], thinking: ['Working…', 'Memproses…', '处理中…'],
+    attach: ['Attach a receipt, screenshot or CSV', 'Lampirkan resit, tangkapan skrin atau CSV', '附加收据、截图或 CSV'],
+    attached: ['Attachment', 'Lampiran', '附件'], removeAttachment: ['Remove attachment', 'Buang lampiran', '移除附件'],
   };
   return helperText(language, ...labels[key]);
+}
+
+function detectedImageMimeType(base64, fallback) {
+  if (typeof base64 !== 'string') return fallback || 'image/jpeg';
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes = [];
+  let buffer = 0, bits = 0;
+  for (const char of base64.slice(0, 32)) {
+    const value = alphabet.indexOf(char);
+    if (value < 0) continue;
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; bytes.push((buffer >> bits) & 255); }
+  }
+  const ascii = start => String.fromCharCode(...bytes.slice(start, start + 4));
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return 'image/jpeg';
+  if (bytes.slice(0, 8).join(',') === '137,80,78,71,13,10,26,10') return 'image/png';
+  if (ascii(0) === 'RIFF' && ascii(8) === 'WEBP') return 'image/webp';
+  if (ascii(0) === 'GIF8') return 'image/gif';
+  if (ascii(4) === 'ftyp') {
+    const brand = ascii(8);
+    if (/^(heic|heix|hevc|hevx|mif1|msf1)$/.test(brand)) return 'image/heic';
+    if (/^(avif|avis)$/.test(brand)) return 'image/avif';
+  }
+  return fallback || 'image/jpeg';
 }
 
 function EntryRow({ row, onEdit, disabled }) {
@@ -74,6 +118,8 @@ export default function FinanceHelper(props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [attachment, setAttachment] = useState(null);
+  const [review, setReview] = useState(null);
   const stored = useRef([]);
   const writes = useRef(Promise.resolve());
   useEffect(() => {
@@ -179,6 +225,90 @@ export default function FinanceHelper(props) {
       }
     });
   }
+
+  async function pickAttachment() {
+    if (busy || pending) return;
+    setError('');
+    Keyboard.dismiss();
+    const pickImage = async () => {
+      try {
+      const image = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+      if (!image.canceled) {
+        const asset = image.assets[0];
+        const name = asset.fileName ?? 'Receipt image';
+        try {
+          const shrunk = await shrinkForAi(asset);
+          setAttachment({ kind: 'image', name, uri: shrunk.uri, base64: shrunk.base64, mimeType: 'image/jpeg' });
+        } catch {
+          // Keep the original if this image format cannot be re-encoded.
+          const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
+          setAttachment({ kind: 'image', name, uri: asset.uri, base64, mimeType: detectedImageMimeType(base64, asset.mimeType) });
+        }
+      }
+      } catch (problem) { setError(problem instanceof Error ? problem.message : tr('Could not attach that image.', 'Tidak dapat melampirkan imej itu.', '无法附加该图片。')); }
+    };
+    const pickDocument = async () => { try {
+      const file = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'text/plain', 'application/xml', 'text/xml', 'application/octet-stream'],
+        copyToCacheDirectory: true,
+      });
+      if (!file.canceled && file.assets?.length) {
+        const asset = file.assets[0];
+        if (/\.xlsx?$/i.test(asset.name) || /excel|spreadsheet|officedocument/i.test(asset.mimeType ?? '')) {
+          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri });
+        } else {
+          setAttachment({ kind: /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '') ? 'xml' : 'csv', name: asset.name, uri: asset.uri, mimeType: asset.mimeType });
+        }
+      }
+    } catch (problem) { setError(problem instanceof Error ? problem.message : tr('Could not attach that file.', 'Tidak dapat melampirkan fail ini.', '无法附加该文件。')); } };
+    Alert.alert(tr('Add attachment', 'Tambah lampiran', '添加附件'), tr('Choose an image or a data file.', 'Pilih imej atau fail data.', '选择图片或数据文件。'), [
+      { text: tr('Image', 'Imej', '图片'), onPress: pickImage },
+      { text: tr('CSV, Excel or XML', 'CSV, Excel atau XML', 'CSV、Excel 或 XML'), onPress: pickDocument },
+      { text: tr('Cancel', 'Batal', '取消'), style: 'cancel' },
+    ]);
+  }
+
+  function sendWithAttachment() {
+    if (!attachment || busy || locked.current || !loaded) return;
+    const message = input.trim();
+    const trimmed = attachment;
+    run(async () => {
+      append({ kind: 'user', text: message || (actionLabel(language, 'attached') + ' · ' + trimmed.name) });
+      if (trimmed.kind === 'image') {
+        if (!trimmed.base64) throw new Error(tr('Could not read this image.', 'Tidak dapat membaca imej ini.', '无法读取该图片。'));
+        const result = await latest.current.onExtract({ imageBase64: trimmed.base64, mimeType: trimmed.mimeType,
+          userMessage: message || `Please review transactions in ${trimmed.name}.` });
+        if (!active.current) return;
+        if (result.kind !== 'extract' || !result.items?.length) {
+          const noRows = result.reason || tr('No transactions could be read from this image.',
+            'Tiada transaksi dapat dibaca daripada imej ini.', '无法从该图片读取任何交易。');
+          append({ kind: 'text', text: result.omittedCount ? `${noRows} ${result.omittedCount} rows could not be shown.` : noRows });
+          return;
+        }
+        const drafts = toReviewDrafts(draftsFromExtract(result.items));
+        if (!drafts.length) {
+          append({ kind: 'text', text: tr('No usable transactions were found in this image.',
+            'Tiada transaksi boleh digunakan dalam imej ini.', '该图片中没有可用的交易。') });
+          return;
+        }
+        setReview({ rows: flagDuplicates(drafts, latest.current.transactions),
+          title: tr('Review attachment', 'Semak lampiran', '确认附件'), sourceLabel: result.omittedCount
+            ? `${trimmed.name} · ${result.omittedCount} rows omitted; check the original file` : trimmed.name });
+      } else {
+        if (!active.current) return;
+        latest.current.onImportFile?.({ name: trimmed.name, uri: trimmed.uri, mimeType: trimmed.mimeType, message });
+      }
+      setAttachment(null);
+      setInput('');
+    });
+  }
+
+  function saveReviewBatch(entries) {
+    writing.current = true;
+    return latest.current.onSaveImport(entries);
+  }
   function choose(id) {
     run(() => {
       const entries = pending.intent.entries.map((item, index) =>
@@ -269,19 +399,51 @@ export default function FinanceHelper(props) {
         <Text style={styles.meta}>{actionLabel(language, 'thinking')}</Text>
       </View>}
       <View style={styles.composer}>
+        {attachment ? (
+          <View style={styles.attachment}>
+            {attachment.kind === 'image'
+              ? <Image source={{ uri: attachment.uri }} style={styles.attachmentThumb} resizeMode="cover" />
+              : <View style={styles.attachmentFile}><PocketIcon name="receipt" size={18} color={pocket.action} /></View>}
+            <Text numberOfLines={1} style={styles.attachmentName}>{attachment.name}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'removeAttachment')}
+              disabled={busy} onPress={() => setAttachment(null)} style={styles.attachmentRemove}>
+              <PocketIcon name="close" size={16} color={pocket.muted} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'attach')}
+            disabled={!loaded || busy || Boolean(pending)} onPress={pickAttachment}
+            style={[styles.attachButton, (busy || pending) && styles.dim]}>
+            <PocketIcon name="plus" size={20} color={pocket.action} />
+            <Text style={styles.attachLabel}>{tr('Attach', 'Lampir', '附件')}</Text>
+          </TouchableOpacity>
+        )}
         <TextInput accessibilityLabel={actionLabel(language, 'input')} value={input} onChangeText={setInput}
           autoFocus={!props.initialReport} editable={loaded && !busy && !pending} maxLength={2000}
           multiline textAlignVertical="top" blurOnSubmit={false}
           placeholder={tr('Breakfast 5, TNG', 'Sarapan 5, TNG', '早餐五块，TNG')} placeholderTextColor={pocket.muted}
           style={styles.input} />
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'send')}
-          disabled={!loaded || !input.trim() || busy || Boolean(pending)} onPress={send}
-          style={[styles.send, (!input.trim() || busy || pending) && styles.dim]}>
-          <Text style={styles.sendText}>{actionLabel(language, 'send')}</Text>
-        </TouchableOpacity>
+        {attachment ? (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'send')}
+            disabled={!loaded || busy || Boolean(pending)} onPress={sendWithAttachment}
+            style={[styles.send, (busy || pending) && styles.dim]}>
+            <Text style={styles.sendText}>{actionLabel(language, 'send')}</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'send')}
+            disabled={!loaded || !input.trim() || busy || Boolean(pending)} onPress={send}
+            style={[styles.send, (!input.trim() || busy || pending) && styles.dim]}>
+            <Text style={styles.sendText}>{actionLabel(language, 'send')}</Text>
+          </TouchableOpacity>
+        )}
       </View>
         </View>
       </View>
+      {review && <ImportReview visible title={review.title} sourceLabel={review.sourceLabel}
+        rows={review.rows} assets={props.assets} categories={props.categories}
+        defaultAccountId={props.defaultAccountId}
+        onImport={async entries => { const saved = await saveReviewBatch(entries); setReview(null); return saved; }}
+        onClose={() => { setReview(null); history.current = []; }} />}
     </Modal>
   );
 }
@@ -310,5 +472,14 @@ const styles = StyleSheet.create({
   input: { color: pocket.ink, backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 15,
     flex: 1, paddingHorizontal: 13, paddingTop: 13, minHeight: 76, maxHeight: 120, fontSize: 16 }, send: { backgroundColor: pocket.action,
     borderRadius: 15, paddingHorizontal: 15, justifyContent: 'center' }, sendText: { color: pocket.white, fontWeight: '700' },
+  attachButton: { minHeight: 44, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: pocket.line,
+    backgroundColor: pocket.white, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  attachLabel: { color: pocket.action, fontSize: 11, fontWeight: '700' },
+  attachment: { minHeight: 44, maxWidth: 110, borderRadius: 15, borderWidth: 1, borderColor: pocket.line,
+    backgroundColor: pocket.white, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, gap: 4 },
+  attachmentThumb: { width: 32, height: 32, borderRadius: 8 },
+  attachmentFile: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.mint },
+  attachmentName: { flex: 1, color: pocket.muted, fontSize: 11 },
+  attachmentRemove: { width: 28, height: 44, alignItems: 'center', justifyContent: 'center' },
   dim: { opacity: 0.5 },
 });

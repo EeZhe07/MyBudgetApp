@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { lucideLicense } from '../assets/lucide-license';
 import { paymentSources } from '../lib/budget-store';
-import { Text } from './PocketText';
+import { Text, TextInput } from './PocketText';
 import { ScreenTitle, PocketIcon, SectionHeader, TextAction, pocket, pocketLayout } from './budgetUi';
 
 function ActionRow({ icon, label, description, onPress, divided, expanded }) {
@@ -19,13 +19,98 @@ function ActionRow({ icon, label, description, onPress, divided, expanded }) {
   );
 }
 
+const formatTime = time => new Date(time).toLocaleString('en-MY');
+
+function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveKey, address, health, onTest, onSave }) {
+  const [editing, setEditing] = useState(null); // 'key' | 'address' | null
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState(null);
+  const open = (field, value) => { setDraft(value); setError(null); setEditing(field); };
+  const close = () => { setDraft(''); setError(null); setEditing(null); };
+  const save = async () => {
+    const problem = await (editing === 'key' ? onSaveKey : onSave)(draft);
+    setError(problem);
+    if (!problem) close();
+  };
+  const direct = mode === 'direct';
+  return (
+    <View style={styles.section}>
+      <SectionHeader title="AI helper" />
+      <View style={[pocketLayout.card, styles.list, styles.helperCard]}>
+        <View style={styles.segment} accessibilityRole="radiogroup">
+          {[['direct', 'Direct'], ['helper', 'USB helper']].map(([value, label]) => (
+            <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
+              onPress={() => { close(); onMode(value); }} style={[styles.segmentItem, mode === value && styles.segmentActive]}>
+              <Text style={[styles.segmentText, mode === value && styles.segmentTextActive]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <Text style={styles.body}>
+          {direct
+            ? 'The app sends AI requests straight to ILMU using your key, stored encrypted on this phone. Works anywhere with internet.'
+            : 'AI requests go to the helper server on your computer over USB, or to another https address.'}
+        </Text>
+        {editing ? (
+          <>
+            <TextInput accessibilityLabel={editing === 'key' ? 'ILMU API key' : 'AI helper address'} value={draft} onChangeText={setDraft}
+              autoCapitalize="none" autoCorrect={false} secureTextEntry={editing === 'key'} keyboardType={editing === 'key' ? 'default' : 'url'}
+              style={styles.input} placeholder={editing === 'key' ? 'Paste your ILMU API key' : 'http://127.0.0.1:4319'} />
+            {error && <Text style={[styles.body, styles.warn]}>{error}</Text>}
+            <View style={styles.row}>
+              <TextAction label="Save" onPress={save} />
+              <TextAction label="Cancel" onPress={close} />
+            </View>
+          </>
+        ) : direct ? (
+          <>
+            <Text style={styles.rowTitle}>ILMU key</Text>
+            <Text style={styles.body}>{keySaved ? 'Saved on this phone · ends in ' + keyEnding : 'Not added yet'}</Text>
+            <View style={styles.row}>
+              {keySaved && <TextAction label="Test connection" icon="refresh" onPress={onTest} />}
+              <TextAction label={keySaved ? 'Replace key' : 'Add key'} onPress={() => open('key', '')} />
+              {keySaved && <TextAction label="Remove" onPress={() => Alert.alert('Remove ILMU key?',
+                'The AI stops working in Direct mode until you add a key again.',
+                [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: onRemoveKey }])} />}
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.rowTitle}>Helper address</Text>
+            <Text style={styles.body} selectable>{address}</Text>
+            <View style={styles.row}>
+              <TextAction label="Test connection" icon="refresh" onPress={onTest} />
+              <TextAction label="Change" onPress={() => open('address', address)} />
+            </View>
+          </>
+        )}
+        {health && !editing && (
+          <Text accessibilityLiveRegion="polite" style={[styles.body, !health.ok && !health.checking && styles.warn]}>
+            {health.message}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
+export function captureHealth(capture, enabledCount) {
+  if (!capture?.granted) return { label: 'Android permission needed', warn: true };
+  if (capture.connected === false) return { label: 'Access granted, but Android is not sending alerts', warn: true };
+  if (!enabledCount) return { label: 'No payment apps turned on', warn: true };
+  return { label: 'Listening for payment alerts', warn: false };
+}
+
 export default function BudgetSettings({
-  capture, captureError, drafts, onToggle, onSettings, onReplay, onRefresh,
-  onInbox, onBackup, onRestore, onExportCsv, onSchedules,
+  capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
+  onReconnect, onBatterySettings, onAppInfo, onAutostart, helper,
+  onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
   const enabledCount = sources.filter(([source]) => capture?.sources?.[source]?.enabled).length;
+  const lastSeen = Math.max(0, ...sources.map(([source]) =>
+    capture?.sources?.[source]?.enabled ? capture.sources[source].lastSeenAt ?? 0 : 0));
+  const health = captureHealth(capture, enabledCount);
 
   return (
     <ScrollView style={pocketLayout.screen} contentContainerStyle={[pocketLayout.content, pocketLayout.navClearance]}
@@ -41,12 +126,32 @@ export default function BudgetSettings({
                   <View style={styles.captureIcon}><PocketIcon name="bell" color={pocket.action} /></View>
                   <View style={styles.grow}>
                     <Text style={styles.featureTitle}>Automatic payment capture</Text>
-                    <Text style={styles.body}>
-                      {capture.granted ? 'Notification access enabled' : 'Android permission needed'}
-                    </Text>
+                    <Text style={[styles.body, health.warn && styles.warn]}>{health.label}</Text>
                   </View>
                 </View>
                 <Text style={styles.body}>Turn supported payment alerts into drafts on this device. Review each draft before it enters your ledger.</Text>
+                {capture.granted && enabledCount > 0 && (
+                  <Text style={styles.body}>{lastSeen ? 'Last payment alert seen ' + formatTime(lastSeen) : 'No payment alerts seen yet.'}</Text>
+                )}
+                {capture.granted && capture.connected === false && (
+                  <TextAction label="Reconnect alert reading" icon="refresh" onPress={onReconnect} />
+                )}
+                {!capture.granted && (
+                  <Text style={styles.body}>If Android says the setting is restricted, open App info, tap ⋮ and choose Allow restricted settings, then try again.</Text>
+                )}
+                {!capture.granted && onAppInfo && <TextAction label="Open app info" onPress={onAppInfo} />}
+                {capture.granted && capture.needsAutostart && (
+                  <>
+                    <Text style={styles.body}>On Xiaomi, Redmi and POCO phones, turn on Autostart for MyBudgetApp. Without it, alerts stop reaching the app once it is closed.</Text>
+                    {onAutostart && <TextAction label="Autostart settings" onPress={onAutostart} />}
+                  </>
+                )}
+                {capture.granted && capture.batteryUnrestricted === false && (
+                  <>
+                    <Text style={styles.body}>Battery saving can stop capture while the app is closed. Set MyBudgetApp to Unrestricted.</Text>
+                    <TextAction label="Battery settings" onPress={onBatterySettings} />
+                  </>
+                )}
                 <TouchableOpacity accessibilityRole="button" style={styles.permissionButton} onPress={onSettings}>
                   <Text style={styles.permissionText}>
                     {capture.granted ? 'Manage notification access' : 'Enable notification access'}
@@ -65,8 +170,11 @@ export default function BudgetSettings({
                     <View key={source} style={[styles.sourceRow, styles.divider]}>
                       <View style={styles.grow}>
                         <Text style={styles.rowTitle}>{label}</Text>
+                        {status?.enabled && status.lastSeenAt > 0 && (
+                          <Text style={styles.body}>Last alert {formatTime(status.lastSeenAt)}</Text>
+                        )}
                         {status?.enabled && status.unrecognizedAt > 0 && (
-                          <Text style={styles.body}>Unmatched alert on {new Date(status.unrecognizedAt).toLocaleString('en-MY')}</Text>
+                          <Text style={styles.body}>Unmatched alert on {formatTime(status.unrecognizedAt)}</Text>
                         )}
                       </View>
                       <Switch accessibilityLabel={label + ' capture'} value={status?.enabled ?? false}
@@ -75,6 +183,22 @@ export default function BudgetSettings({
                     </View>
                   );
                 })}
+                {typeof capture.aiEnabled === 'boolean' && <View style={[styles.sourceRow, styles.divider]}>
+                  <View style={styles.grow}>
+                    <Text style={styles.rowTitle}>AI for unfamiliar alerts</Text>
+                    <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through the AI helper below. Review suggested payments and money received in your inbox.</Text>
+                  </View>
+                  <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle} />
+                </View>}
+                {capture.aiEnabled && (aiCaptureError || capture.aiQueued > 0) && (
+                  <View style={styles.notice}>
+                    <Text style={[styles.body, styles.warn]}>
+                      {aiCaptureError ? 'AI helper offline' : 'Waiting for the AI helper'}
+                      {capture.aiQueued > 0 ? ' · ' + capture.aiQueued + (capture.aiQueued === 1 ? ' alert' : ' alerts') + ' queued' : ''}
+                    </Text>
+                    <TextAction label="Retry queued alerts" icon="refresh" onPress={onRefresh} />
+                  </View>
+                )}
                 {sourcesOpen && onReplay && <TextAction label="Replay synthetic TNG samples" onPress={onReplay} />}
               </View>
             </>
@@ -88,10 +212,13 @@ export default function BudgetSettings({
         </View>
       )}
 
+      {helper && <HelperSection {...helper} />}
+
       <View style={styles.section}>
         <SectionHeader title="Ledger" />
         <View style={[pocketLayout.card, styles.list]}>
           <ActionRow icon="calendar" label="Scheduled transactions" description="Recurring bills, income and top-ups" onPress={onSchedules} />
+          <ActionRow icon="upload" label="Import transactions" description="Add records from a CSV, XML, or Excel export" onPress={onImport} divided />
         </View>
       </View>
 
@@ -128,6 +255,17 @@ const styles = StyleSheet.create({
   permissionText: { flex: 1, color: pocket.action, fontWeight: '700', fontSize: 14 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', minHeight: 49, paddingLeft: 12, paddingVertical: 4, gap: 8 },
   error: { padding: 14, gap: 4 },
+  warn: { color: '#A4462F' },
+  helperCard: { paddingVertical: 14, gap: 6 },
+  row: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },
+  segment: { flexDirection: 'row', backgroundColor: pocket.paper, borderRadius: 12, padding: 3, gap: 3 },
+  segmentItem: { flex: 1, minHeight: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  segmentActive: { backgroundColor: pocket.white },
+  segmentText: { color: pocket.muted, fontWeight: '700', fontSize: 14 },
+  segmentTextActive: { color: pocket.action },
+  input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, paddingHorizontal: 12,
+    color: pocket.ink, backgroundColor: pocket.white, fontSize: 14 },
+  notice: { paddingLeft: 12, paddingVertical: 8, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },
   footer: { textAlign: 'center', color: pocket.muted, fontSize: 12, marginTop: 4 },
   credits: { alignItems: 'center' },
 });

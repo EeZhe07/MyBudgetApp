@@ -31,10 +31,25 @@ internal object CaptureQueue {
   fun statuses(context: Context): Map<String, Map<String, Any>> {
     val state = readFile(context)
     val unrecognized = state.optJSONObject("unmatchedPayments")
+    val seen = state.optJSONObject("lastSeen")
     return sources.values.associateWith { source ->
-      mapOf("enabled" to enabled(state, source), "unrecognizedAt" to unmatchedTime(unrecognized, source))
+      mapOf("enabled" to enabled(state, source), "unrecognizedAt" to unmatchedTime(unrecognized, source),
+        "lastSeenAt" to (seen?.optLong(source) ?: 0L))
     }
   }
+
+  // Records only when an alert arrived from a payment app, never its contents.
+  @Synchronized
+  fun markSeen(context: Context, packageName: String, time: Long) {
+    val source = sources[packageName] ?: return
+    val state = readFile(context)
+    val seen = state.optJSONObject("lastSeen") ?: JSONObject()
+    if (time <= seen.optLong(source)) return
+    writeFile(context, state.put("lastSeen", seen.put(source, time)))
+  }
+
+  @Synchronized
+  fun aiPendingCount(context: Context) = readFile(context).optJSONObject("aiPending")?.length() ?: 0
 
   @Synchronized
   fun isEnabled(context: Context, packageName: String) = sources[packageName]?.let { enabled(readFile(context), it) } ?: false
@@ -44,8 +59,41 @@ internal object CaptureQueue {
     require(source in sources.values)
     val state = readFile(context)
     val settings = state.optJSONObject("enabledSources") ?: JSONObject()
-    if (!enabled) state.optJSONObject("unmatchedPayments")?.remove(source)
+    if (!enabled) {
+      state.optJSONObject("unmatchedPayments")?.remove(source)
+      val pending = state.optJSONObject("aiPending")
+      pending?.keys()?.asSequence()?.filter { pending.optJSONObject(it)?.optString("source") == source }?.toList()?.forEach { pending.remove(it) }
+    }
     writeFile(context, state.put("enabledSources", settings.put(source, enabled)))
+  }
+
+  @Synchronized
+  fun aiEnabled(context: Context) = readFile(context).optBoolean("aiEnabled")
+
+  @Synchronized
+  fun setAiEnabled(context: Context, enabled: Boolean) {
+    val state = readFile(context).put("aiEnabled", enabled)
+    if (!enabled) state.remove("aiPending")
+    writeFile(context, state)
+  }
+
+  @Synchronized
+  fun aiPending(context: Context) = (readFile(context).optJSONObject("aiPending") ?: JSONObject()).toString()
+
+  @Synchronized
+  fun resolveAi(context: Context, id: String, evidence: String, type: String, amountSen: Int) {
+    val state = readFile(context)
+    val pending = state.optJSONObject("aiPending") ?: return
+    val notice = pending.optJSONObject(id) ?: return
+    if (notice.optString("evidence") != evidence) return
+    if (type in setOf("expense", "income", "transfer", "incoming_transfer") && amountSen in 1..999999999) {
+      val drafts = state.optJSONObject("drafts") ?: JSONObject()
+      if (!drafts.has(id)) drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
+        .put("postedAt", notice.getLong("postedAt")).put("type", type).put("amountSen", amountSen))
+      state.put("drafts", drafts)
+    }
+    pending.remove(id)
+    writeFile(context, state)
   }
 
   @Synchronized
@@ -62,7 +110,17 @@ internal object CaptureQueue {
     val payment = TngAlertParser.parseNotice(title, body, provider, synthetic)
       ?: TngAlertParser.parseNotice(title, fallbackBody, provider, synthetic)
     val unmatched = state.optJSONObject("unmatchedPayments") ?: JSONObject()
+    val id = draftId(eventKey)
+    val pending = state.optJSONObject("aiPending") ?: JSONObject()
     if (payment == null) {
+      if (!synthetic && state.optBoolean("aiEnabled")) {
+        val evidence = TngAlertParser.aiEvidence(title, body.ifBlank { fallbackBody })
+        if (evidence != null) {
+          pending.put(id, JSONObject().put("id", id).put("source", provider).put("postedAt", time).put("evidence", evidence))
+          if (pending.length() > 200) pending.keys().asSequence().minByOrNull { pending.getJSONObject(it).getLong("postedAt") }?.let { pending.remove(it) }
+        } else pending.remove(id)
+        writeFile(context, state.put("aiPending", pending))
+      }
       val previous = unmatchedTime(unmatched, provider)
       if (!synthetic && (time > previous || (time == previous && unmatched.optJSONObject(provider) == null)) &&
         (TngAlertParser.isPaymentLike(title, body) || TngAlertParser.isPaymentLike(title, fallbackBody))) {
@@ -72,7 +130,10 @@ internal object CaptureQueue {
       return
     }
 
-    val id = draftId(eventKey)
+    if (pending.has(id)) {
+      pending.remove(id)
+      writeFile(context, state)
+    }
     val matched = !synthetic && (unmatched.optJSONObject(provider)?.let { it.optString("id") == id }
       ?: (unmatched.has(provider) && unmatchedTime(unmatched, provider) == time))
     if (matched) unmatched.remove(provider)

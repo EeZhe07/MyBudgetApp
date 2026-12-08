@@ -274,6 +274,18 @@ test('migration preserves legacy data, runs once and supports a backup round tri
   sql.close();
 });
 
+test('monthly category allocations survive backup and clear on older restore', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  const categoryBudgets = { '2026-12': { shopping: 150, food: 600 } };
+  const dataset = { ...data, monthlyBudgets: { '2026-12': 1000 }, recurringRules: [], categoryBudgets };
+  await store.restore(readBackup(JSON.stringify({ format: 'MyBudgetApp', version: 4, data: dataset })));
+  assert.deepEqual(await store.read(), dataset);
+  await store.restore(readBackup(JSON.stringify({ format: 'MyBudgetApp', version: 2, data })));
+  assert.equal((await store.read()).categoryBudgets, undefined);
+  sql.close();
+});
+
 test('a bad legacy record leaves the migration retryable', async () => {
   const { db, sql } = fixture();
   let legacy = [[keys.assets, JSON.stringify(data.assets)], [keys.transactions, 'broken']];

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from './PocketText';
+import PocketSheet from './PocketSheet';
 import IconPicker from './IconPicker';
 import { categoryIconKeys } from '../lib/budget-icons';
-import { PocketIcon, pocket, pocketLayout, useReducedMotion } from './budgetUi';
+import { CategoryBadge, categoryLabel, money, PocketIcon, pocket, pocketLayout, useReducedMotion } from './budgetUi';
 
 function Dialog({ title, onClose, children }) {
   const reduced = useReducedMotion();
@@ -112,17 +113,57 @@ export function FilterPicker({ title, options, selected, onSelect, onClose, mult
   );
 }
 
-export function BudgetLimit({ value, onChange, onSave, onClose }) {
-  const valid = /^\d+(?:\.\d{0,2})?$/.test(value.trim()) && Number.isSafeInteger(Math.round(Number(value) * 100));
-  return (
-    <Dialog title="Monthly budget" onClose={onClose}>
-      <Text style={styles.label}>Limit (RM)</Text>
-      <TextInput accessibilityLabel="Monthly budget in ringgit" style={[styles.input, pocketLayout.figures]} keyboardType="decimal-pad"
-        value={value} onChangeText={onChange} placeholder="0.00" placeholderTextColor={pocket.muted} />
-      <Text style={styles.label}>Enter 0 to clear your budget limit.</Text>
-      <Submit disabled={!valid} onPress={() => onSave(Number(value))}>Save budget</Submit>
-    </Dialog>
-  );
+export function BudgetLimit({ editor, budget, categories, limits, onSave, onClose }) {
+  const monthly = editor.mode === 'monthly';
+  const editing = editor.id != null;
+  const [id, setId] = useState(editor.id);
+  const initialAmount = monthly ? budget : limits[editor.id];
+  const [value, setValue] = useState(initialAmount ? String(initialAmount) : '');
+  const [choosing, setChoosing] = useState(false);
+  const selected = categories.find(item => item.id === id);
+  const allocated = Object.values(limits).reduce((sum, n) => sum + Math.round(n * 100), 0);
+  const available = Math.round(budget * 100) - allocated + Math.round((limits[id] ?? 0) * 100);
+  const amount = Math.round(Number(value) * 100);
+  const numeric = /^\d+(?:\.\d{0,2})?$/.test(value.trim()) && Number.isSafeInteger(amount);
+  const valid = numeric && (monthly ? amount >= allocated : selected && amount > 0 && amount <= available);
+  function save(remove = false) {
+    const next = { ...limits };
+    if (remove) delete next[id];
+    else if (!monthly) next[id] = amount / 100;
+    onSave(monthly ? amount / 100 : budget, next);
+  }
+  const title = monthly ? 'Monthly budget' : editing ? 'Edit category budget' : 'Add category budget';
+  return <PocketSheet compact title={title} onClose={onClose}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.budgetFields} style={styles.categoryForm}>
+      {monthly ? <Text style={styles.label}>Monthly spending limit</Text> :
+        <TouchableOpacity accessibilityRole="button" disabled={editing} accessibilityState={{ expanded: choosing }} onPress={() => setChoosing(open => !open)} style={styles.selectedCategory}>
+          {selected ? <CategoryBadge category={selected} size={40} /> : <View style={styles.emptyBadge}><PocketIcon name="plus" size={20} color={pocket.action} /></View>}
+          <Text style={styles.choiceText}>{selected ? categoryLabel(selected) : 'Choose category'}</Text>
+          {!editing && <PocketIcon name="down" size={16} />}
+        </TouchableOpacity>}
+      {choosing && <ScrollView horizontal keyboardShouldPersistTaps="always" contentContainerStyle={styles.choices}>
+        {categories.filter(item => !limits[item.id]).map(item =>
+          <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityLabel={categoryLabel(item)} style={styles.choice}
+            onPress={() => { setId(item.id); setChoosing(false); }}>
+            <CategoryBadge category={item} size={30} /><Text style={styles.choiceText}>{categoryLabel(item)}</Text>
+          </TouchableOpacity>)}
+      </ScrollView>}
+      <View style={styles.currencyField}>
+        <Text style={styles.currency}>RM</Text>
+        <TextInput accessibilityLabel={monthly ? 'Monthly budget in ringgit' : 'Category limit in ringgit'}
+          style={styles.budgetInput} keyboardType="decimal-pad" autoFocus selectTextOnFocus
+          value={value} onChangeText={setValue} placeholder="0.00" placeholderTextColor={pocket.muted} />
+      </View>
+      <Text style={styles.label}>{monthly ? money(allocated / 100) + ' allocated to categories' :
+        'Uncategorized budget · ' + money((available - (numeric ? amount : 0)) / 100)}</Text>
+      {numeric && (monthly ? amount < allocated : amount <= 0 || amount > available) && <Text style={{ color: pocket.danger }}>{monthly ? 'Reduce category limits before lowering the total.' :
+        amount > available ? 'Amount exceeds the available budget.' : 'Enter an amount above zero.'}</Text>}
+      <Submit disabled={!valid} onPress={() => save()}>{monthly ? 'Save monthly budget' : 'Save category budget'}</Submit>
+      {editing && <TouchableOpacity accessibilityRole="button" onPress={() => save(true)} style={styles.remove}>
+        <Text style={{ color: pocket.danger }}>Remove category limit</Text>
+      </TouchableOpacity>}
+    </ScrollView>
+  </PocketSheet>;
 }
 
 export function NewCategory({ name, appearance, onName, onAppearance, onSave, onClose }) {
@@ -148,6 +189,16 @@ function Submit({ disabled, children, onPress }) {
 }
 
 const styles = StyleSheet.create({
+  emptyBadge: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.white },
+  choices: { gap: 8, paddingVertical: 2 },
+  choice: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, borderRadius: 12, backgroundColor: pocket.white },
+  choiceText: { flexShrink: 1, color: pocket.ink, fontSize: 16, fontWeight: '700' },
+  selectedCategory: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  budgetFields: { gap: 12, paddingVertical: 10 },
+  currencyField: { flexDirection: 'row', alignItems: 'center', backgroundColor: pocket.white, borderRadius: 14, paddingHorizontal: 16 },
+  currency: { fontSize: 19, color: pocket.muted },
+  budgetInput: { flex: 1, color: pocket.ink, fontSize: 28, fontWeight: '700', padding: 12 },
+  remove: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   categoryForm: { flexGrow: 0, flexShrink: 1 },
   categoryFields: { gap: 8 },
   filterList: { maxHeight: 360 },

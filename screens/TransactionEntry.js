@@ -53,15 +53,15 @@ export default function TransactionEntry({
   const { width, fontScale } = useWindowDimensions();
   const [detailsOpen, setDetailsOpen] = useState(Boolean(draft && (!date || !time)));
 
-  const incomingTng = !pairedTransfer && draft === paymentSources.tng && draftType === 'incoming_transfer';
-  const awaitingSource = incomingTng && receivedMoneySource == null;
-  const repayment = incomingTng && receivedMoneySource === 'repayment';
-  const incomingTransfer = incomingTng && receivedMoneySource === 'transfer';
+  const incomingReceipt = !pairedTransfer && draftType === 'incoming_transfer';
+  const awaitingSource = incomingReceipt && receivedMoneySource == null;
+  const repayment = incomingReceipt && receivedMoneySource === 'repayment';
+  const incomingTransfer = incomingReceipt && receivedMoneySource === 'transfer';
   const distinctAccounts = incomingTransfer || pairedTransfer;
-  const noteLabel = incomingTng ? 'Sender or note' : draft ? 'Merchant or note' : 'Note';
+  const noteLabel = incomingReceipt ? 'Sender or note' : draft ? 'Merchant or note' : 'Note';
   const title = schedule ? (schedule.id == null ? 'New schedule' : 'Edit schedule')
     : pairedTransfer ? 'Review matched transfer'
-    : incomingTng ? 'Review Touch ’n Go receipt'
+    : incomingReceipt ? 'Review ' + draft + ' receipt'
     : draft ? 'Review ' + draft + ({ transfer: ' transfer', income: ' receipt', expense: ' payment' }[type])
     : editing ? 'Edit transaction' : goalDeposit ? 'Add money' : 'Record ' + type;
   const categoryId = categories.find(item => item.id === category?.id)?.id ?? (draft ? undefined : categories[0]?.id);
@@ -120,7 +120,7 @@ export default function TransactionEntry({
         {pairedTransfer && (
           <Text style={styles.draftRoute}>Confirming records one transfer and clears both matching alerts.</Text>
         )}
-        {incomingTng && (
+        {incomingReceipt && (
           <View style={styles.field}>
             <Text style={[styles.label, awaitingSource && styles.action]}>Where did the money come from?</Text>
             <View style={styles.choices}>
@@ -149,7 +149,7 @@ export default function TransactionEntry({
 
         {goalName && <Text style={styles.dateText}>{goalName}</Text>}
         {!awaitingSource && (
-          <Accounts label={type === 'transfer' ? (incomingTransfer ? 'Sending account' : 'From account') : incomingTng ? 'Receiving account' : 'Account'}
+          <Accounts label={type === 'transfer' ? (incomingTransfer ? 'Sending account' : 'From account') : incomingReceipt ? 'Receiving account' : 'Account'}
             assets={distinctAccounts ? assets.filter(asset => asset.id !== toAssetId) : assets}
             selected={selectedAssetId} onSelect={onAsset} onAdd={onAddAccount}
             emptyMessage={distinctAccounts && toAssetId != null ? 'Add the account that sent the money.' : undefined} />
@@ -172,7 +172,7 @@ export default function TransactionEntry({
         {repayment && !onLinkExpense && (
           <Text accessibilityLiveRegion="polite" style={styles.draftRoute}>No reimbursable expenses are available to link.</Text>
         )}
-        {onLinkExpense && type === 'income' && !schedule && (!incomingTng || repayment) && (
+        {onLinkExpense && type === 'income' && !schedule && (!incomingReceipt || repayment) && (
           <TouchableOpacity accessibilityRole="button" onPress={onLinkExpense}
             style={[styles.detailsButton, linkedExpense && styles.accountActive]}>
             <PocketIcon name="receipt" size={18} color={pocket.action} />
@@ -302,7 +302,7 @@ export function PaymentInbox({ drafts, matches = [], busy, account, category, on
               <Text style={styles.draftAmount}>{money(draft.amountSen / 100)}</Text>
             </View>
             <Text style={styles.draftRoute}>{(draft.type === 'incoming_transfer'
-              ? ['Choose where this money came from', account ? 'To ' + account : 'Choose receiving account']
+              ? ['Choose where this money came from', draft.source === 'tng' && account ? 'To ' + account : 'Choose receiving account']
               : [draft.source === 'tng' && account ? account : draft.type === 'income' ? 'Choose receiving account' : 'Choose an account',
                 draft.type === 'transfer' ? 'Choose destination' : draft.source === 'tng' ? category ?? 'Choose a category' : 'Review details']).join('  ·  ')}</Text>
             <View style={[styles.saveRow, styles.draftActions]} accessibilityState={{ busy: busy === draft.id }}>
