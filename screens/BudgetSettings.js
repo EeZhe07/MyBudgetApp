@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { lucideLicense } from '../assets/lucide-license';
 import { paymentSources } from '../lib/budget-store';
-import { Text } from './PocketText';
+import { Text, TextInput } from './PocketText';
 import { ScreenTitle, PocketIcon, SectionHeader, TextAction, pocket, pocketLayout } from './budgetUi';
 
 function ActionRow({ icon, label, description, onPress, divided, expanded }) {
@@ -19,13 +19,69 @@ function ActionRow({ icon, label, description, onPress, divided, expanded }) {
   );
 }
 
+const formatTime = time => new Date(time).toLocaleString('en-MY');
+
+function HelperSection({ address, health, onTest, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(address);
+  const [error, setError] = useState(null);
+  const save = async () => {
+    const problem = await onSave(draft);
+    setError(problem);
+    if (!problem) setEditing(false);
+  };
+  return (
+    <View style={styles.section}>
+      <SectionHeader title="AI helper" />
+      <View style={[pocketLayout.card, styles.list, styles.helperCard]}>
+        <Text style={styles.rowTitle}>Helper address</Text>
+        {editing ? (
+          <>
+            <TextInput accessibilityLabel="AI helper address" value={draft} onChangeText={setDraft} autoCapitalize="none"
+              autoCorrect={false} keyboardType="url" style={styles.input} placeholder="http://127.0.0.1:4319" />
+            {error && <Text style={[styles.body, styles.warn]}>{error}</Text>}
+            <View style={styles.row}>
+              <TextAction label="Save" onPress={save} />
+              <TextAction label="Cancel" onPress={() => { setDraft(address); setError(null); setEditing(false); }} />
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.body} selectable>{address}</Text>
+            <View style={styles.row}>
+              <TextAction label="Test connection" icon="refresh" onPress={onTest} />
+              <TextAction label="Change" onPress={() => { setDraft(address); setEditing(true); }} />
+            </View>
+          </>
+        )}
+        {health && (
+          <Text accessibilityLiveRegion="polite" style={[styles.body, !health.ok && !health.checking && styles.warn]}>
+            {health.message}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
+export function captureHealth(capture, enabledCount) {
+  if (!capture?.granted) return { label: 'Android permission needed', warn: true };
+  if (capture.connected === false) return { label: 'Access granted, but Android is not sending alerts', warn: true };
+  if (!enabledCount) return { label: 'No payment apps turned on', warn: true };
+  return { label: 'Listening for payment alerts', warn: false };
+}
+
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
+  onReconnect, onBatterySettings, onAppInfo, helper,
   onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
   const enabledCount = sources.filter(([source]) => capture?.sources?.[source]?.enabled).length;
+  const lastSeen = Math.max(0, ...sources.map(([source]) =>
+    capture?.sources?.[source]?.enabled ? capture.sources[source].lastSeenAt ?? 0 : 0));
+  const health = captureHealth(capture, enabledCount);
 
   return (
     <ScrollView style={pocketLayout.screen} contentContainerStyle={[pocketLayout.content, pocketLayout.navClearance]}
@@ -41,12 +97,26 @@ export default function BudgetSettings({
                   <View style={styles.captureIcon}><PocketIcon name="bell" color={pocket.action} /></View>
                   <View style={styles.grow}>
                     <Text style={styles.featureTitle}>Automatic payment capture</Text>
-                    <Text style={styles.body}>
-                      {capture.granted ? 'Notification access enabled' : 'Android permission needed'}
-                    </Text>
+                    <Text style={[styles.body, health.warn && styles.warn]}>{health.label}</Text>
                   </View>
                 </View>
                 <Text style={styles.body}>Turn supported payment alerts into drafts on this device. Review each draft before it enters your ledger.</Text>
+                {capture.granted && enabledCount > 0 && (
+                  <Text style={styles.body}>{lastSeen ? 'Last payment alert seen ' + formatTime(lastSeen) : 'No payment alerts seen yet.'}</Text>
+                )}
+                {capture.granted && capture.connected === false && (
+                  <TextAction label="Reconnect alert reading" icon="refresh" onPress={onReconnect} />
+                )}
+                {!capture.granted && (
+                  <Text style={styles.body}>If Android says the setting is restricted, open App info, tap ⋮ and choose Allow restricted settings, then try again.</Text>
+                )}
+                {!capture.granted && onAppInfo && <TextAction label="Open app info" onPress={onAppInfo} />}
+                {capture.granted && capture.batteryUnrestricted === false && (
+                  <>
+                    <Text style={styles.body}>Battery saving can stop capture while the app is closed. Set MyBudgetApp to Unrestricted.</Text>
+                    <TextAction label="Battery settings" onPress={onBatterySettings} />
+                  </>
+                )}
                 <TouchableOpacity accessibilityRole="button" style={styles.permissionButton} onPress={onSettings}>
                   <Text style={styles.permissionText}>
                     {capture.granted ? 'Manage notification access' : 'Enable notification access'}
@@ -65,8 +135,11 @@ export default function BudgetSettings({
                     <View key={source} style={[styles.sourceRow, styles.divider]}>
                       <View style={styles.grow}>
                         <Text style={styles.rowTitle}>{label}</Text>
+                        {status?.enabled && status.lastSeenAt > 0 && (
+                          <Text style={styles.body}>Last alert {formatTime(status.lastSeenAt)}</Text>
+                        )}
                         {status?.enabled && status.unrecognizedAt > 0 && (
-                          <Text style={styles.body}>Unmatched alert on {new Date(status.unrecognizedAt).toLocaleString('en-MY')}</Text>
+                          <Text style={styles.body}>Unmatched alert on {formatTime(status.unrecognizedAt)}</Text>
                         )}
                       </View>
                       <Switch accessibilityLabel={label + ' capture'} value={status?.enabled ?? false}
@@ -82,7 +155,15 @@ export default function BudgetSettings({
                   </View>
                   <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle} />
                 </View>}
-                {aiCaptureError && <TextAction label="AI unavailable · retry queued alerts" onPress={onRefresh} />}
+                {capture.aiEnabled && (aiCaptureError || capture.aiQueued > 0) && (
+                  <View style={styles.notice}>
+                    <Text style={[styles.body, styles.warn]}>
+                      {aiCaptureError ? 'AI helper offline' : 'Waiting for the AI helper'}
+                      {capture.aiQueued > 0 ? ' · ' + capture.aiQueued + (capture.aiQueued === 1 ? ' alert' : ' alerts') + ' queued' : ''}
+                    </Text>
+                    <TextAction label="Retry queued alerts" icon="refresh" onPress={onRefresh} />
+                  </View>
+                )}
                 {sourcesOpen && onReplay && <TextAction label="Replay synthetic TNG samples" onPress={onReplay} />}
               </View>
             </>
@@ -95,6 +176,8 @@ export default function BudgetSettings({
           )}
         </View>
       )}
+
+      {helper && <HelperSection {...helper} />}
 
       <View style={styles.section}>
         <SectionHeader title="Ledger" />
@@ -137,6 +220,12 @@ const styles = StyleSheet.create({
   permissionText: { flex: 1, color: pocket.action, fontWeight: '700', fontSize: 14 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', minHeight: 49, paddingLeft: 12, paddingVertical: 4, gap: 8 },
   error: { padding: 14, gap: 4 },
+  warn: { color: '#A4462F' },
+  helperCard: { paddingVertical: 14, gap: 6 },
+  row: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },
+  input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, paddingHorizontal: 12,
+    color: pocket.ink, backgroundColor: pocket.white, fontSize: 14 },
+  notice: { paddingLeft: 12, paddingVertical: 8, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },
   footer: { textAlign: 'center', color: pocket.muted, fontSize: 12, marginTop: 4 },
   credits: { alignItems: 'center' },
 });

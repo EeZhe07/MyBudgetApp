@@ -5,8 +5,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.UUID
@@ -30,10 +34,33 @@ class TngCaptureModule : Module() {
       }
       mapOf(
         "granted" to granted,
+        "connected" to TngNotificationListener.connected,
+        "batteryUnrestricted" to context.getSystemService(PowerManager::class.java)
+          .isIgnoringBatteryOptimizations(context.packageName),
         "canReplay" to canReplay(context),
         "aiEnabled" to CaptureQueue.aiEnabled(context),
+        "aiQueued" to CaptureQueue.aiPendingCount(context),
         "sources" to CaptureQueue.statuses(context)
       )
+    }
+    // Forces Android to bind the listener again when access is granted but no alerts arrive.
+    AsyncFunction("reconnect") {
+      val context = context
+      val component = ComponentName(context, TngNotificationListener::class.java)
+      val packages = context.packageManager
+      packages.setComponentEnabledSetting(component,
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+      packages.setComponentEnabledSetting(component,
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+      NotificationListenerService.requestRebind(component)
+    }
+    AsyncFunction("openBatterySettings") {
+      context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    AsyncFunction("openAppInfo") {
+      context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     AsyncFunction("setEnabled") { source: String, enabled: Boolean ->
       CaptureQueue.setEnabled(context, source, enabled)

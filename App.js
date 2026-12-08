@@ -11,7 +11,7 @@ import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FinanceHelper from './screens/FinanceHelper';
 import ImportTransactions from './screens/ImportTransactions';
-import { classifyNotice, extractTransactions, interpretMessage } from './lib/ilmu-client';
+import { checkHelper, classifyNotice, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
 import { draftsFromExtract, flagDuplicates, toReviewDrafts } from './lib/import-transactions';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
@@ -124,6 +124,7 @@ function BudgetApp() {
   const [captureError, setCaptureError] = useState(false);
   const savingTransaction = useRef(false);
   const refreshingCapture = useRef(null);
+  const lastReconnect = useRef(0);
 
   const showAlert = (title, message, buttons) => {
     if (!buttons) { Alert.alert(title, message); return; }
@@ -206,6 +207,26 @@ function BudgetApp() {
   const [reviewDay, setReviewDay] = useState(() => localDay(new Date()));
   const [helperSession, setHelperSession] = useState({ language: 'en' });
   const helperPreferences = useRef(null);
+  const [helperAddress, setHelperAddress] = useState(getHelperUrl());
+  const [helperHealth, setHelperHealth] = useState(null);
+  const testHelper = async (url = getHelperUrl()) => {
+    setHelperHealth({ checking: true, message: 'Checking the AI helper…' });
+    setHelperHealth(await checkHelper(url));
+  };
+  const saveHelperAddress = async input => {
+    const url = normalizeHelperUrl(input);
+    if (!url) return 'Use an https:// address, or http://127.0.0.1:4319 for the USB helper.';
+    setHelperUrl(url);
+    setHelperAddress(url);
+    await AsyncStorage.setItem('helper-url', url).catch(() => {});
+    testHelper(url);
+    return null;
+  };
+  useEffect(() => {
+    AsyncStorage.getItem('helper-url').then(saved => {
+      if (saved) { setHelperUrl(saved); setHelperAddress(getHelperUrl()); }
+    }).catch(() => {});
+  }, []);
   useEffect(() => {
     let mounted = true;
     AsyncStorage.getItem('helper-review-settings').then(raw => {
@@ -496,7 +517,16 @@ function BudgetApp() {
         };
         await importQueue();
         setDrafts(await budgetStore.pendingDrafts());
-        const status = await tngCapture.status();
+        let status = await tngCapture.status();
+        // Access is granted but Android is not delivering alerts: ask it to bind the listener again,
+        // at most once a minute so a slow bind is not interrupted.
+        if (status.granted && status.connected === false && tngCapture.reconnect &&
+            Date.now() - lastReconnect.current > 60000) {
+          lastReconnect.current = Date.now();
+          await tngCapture.reconnect();
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          status = await tngCapture.status();
+        }
         setCaptureStatus(status);
         setAiCaptureError(false);
         if (status.aiEnabled) {
@@ -511,6 +541,7 @@ function BudgetApp() {
             }
           } catch { setAiCaptureError(true); }
           setDrafts(await budgetStore.pendingDrafts());
+          setCaptureStatus(await tngCapture.status());
         }
         setCaptureError(false);
       } catch {
@@ -1331,6 +1362,10 @@ function BudgetApp() {
       onSettings={() => captureAction(() => tngCapture.openSettings())}
       onReplay={__DEV__ && captureStatus?.canReplay ? () => captureAction(() => tngCapture.replaySamples()) : undefined}
       onRefresh={refreshCapture}
+      onReconnect={tngCapture?.reconnect ? () => { lastReconnect.current = 0; return captureAction(() => tngCapture.reconnect()); } : undefined}
+      onBatterySettings={tngCapture?.openBatterySettings ? () => captureAction(() => tngCapture.openBatterySettings()) : undefined}
+      onAppInfo={tngCapture?.openAppInfo ? () => captureAction(() => tngCapture.openAppInfo()) : undefined}
+      helper={{ address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
       onInbox={openInbox}
       onBackup={async () => {
         try {

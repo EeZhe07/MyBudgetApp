@@ -47,6 +47,7 @@ const handleRequest = async (req, res) => {
     res.end(JSON.stringify(body));
   };
   if (req.headers.host !== `127.0.0.1:${port}` && req.headers.host !== `localhost:${port}`) return send(403, {});
+  if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true });
   if (req.method !== 'POST' || !['/interpret', '/classify-notice', '/extract'].includes(req.url)) return send(404, {});
   if (req.headers.origin || req.headers['content-type']?.split(';')[0] !== 'application/json') return send(403, {});
   if (active >= 3) return send(429, { error: 'The helper is busy. Try again in a moment.' });

@@ -99,7 +99,15 @@ npm.cmd run android -- --device
 
 Select the emulator first. The environment variable generates **MyBudgetApp**, which installs under `com.shingyeeang.mybudgetapp.test` with its own data. Keep the original app installed if it has records you want to preserve. If switching between variants in an existing generated `android` directory, regenerate it with `npx.cmd expo prebuild --clean --platform android` after checking it contains no manual native edits. The app uses a native build and Metro serves JavaScript during debug runs.
 
-If CMake reports paths longer than 260 characters on Windows, use shorter paths for the checkout and Gradle cache.
+If CMake reports paths longer than 260 characters on Windows, use shorter paths for the checkout and Gradle cache. Mapping the folder *above* the project to a drive letter works without moving anything; mapping the project itself breaks Expo autolinking, which stops searching at the drive root.
+
+```powershell
+subst M: (Split-Path (Get-Location))   # project is now M:\MyBudgetApp; undo with: subst M: /D
+```
+
+Gradle 8.14 cannot run on Java 25, including the JDK bundled with recent Android Studio releases. Point `JAVA_HOME` at a JDK 17 or 21 for the build.
+
+Run the JavaScript tests with `npm.cmd test`.
 
 ### Emulator checks
 
@@ -110,6 +118,8 @@ If CMake reports paths longer than 260 characters on Windows, use shorter paths 
 ### Phone checks
 
 Connect the phone over USB and run the same command with the side-by-side build selected. In Settings, enable Touch ’n Go under **Payment apps** and grant access under **Enable notification access**. Return to the home screen before your next TNG payment.
+
+The capture card should read **Listening for payment alerts** and, after a payment, show when the last alert arrived. If it says Android is not sending alerts, tap **Reconnect alert reading**; if that does not help, turn notification access off and on. Set the app's battery usage to **Unrestricted** when prompted. **Settings → AI helper → Test connection** checks the helper and explains what to start if it is offline.
 
 Live capture recognizes the English **DuitNow Transfer is successful!** notification and creates a pending transfer with the captured amount and recipient. Add the TNG wallet and receiving bank as accounts, then choose the destination before confirming. The transfer moves balances and preserves spending totals. A supported TNG **ALIPAY+ PAYMENT** alert creates an expense draft with the amount and merchant. Active notifications are checked when the listener reconnects, including after an app update.
 

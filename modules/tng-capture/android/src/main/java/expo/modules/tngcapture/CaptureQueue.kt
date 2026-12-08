@@ -31,10 +31,25 @@ internal object CaptureQueue {
   fun statuses(context: Context): Map<String, Map<String, Any>> {
     val state = readFile(context)
     val unrecognized = state.optJSONObject("unmatchedPayments")
+    val seen = state.optJSONObject("lastSeen")
     return sources.values.associateWith { source ->
-      mapOf("enabled" to enabled(state, source), "unrecognizedAt" to unmatchedTime(unrecognized, source))
+      mapOf("enabled" to enabled(state, source), "unrecognizedAt" to unmatchedTime(unrecognized, source),
+        "lastSeenAt" to (seen?.optLong(source) ?: 0L))
     }
   }
+
+  // Records only when an alert arrived from a payment app, never its contents.
+  @Synchronized
+  fun markSeen(context: Context, packageName: String, time: Long) {
+    val source = sources[packageName] ?: return
+    val state = readFile(context)
+    val seen = state.optJSONObject("lastSeen") ?: JSONObject()
+    if (time <= seen.optLong(source)) return
+    writeFile(context, state.put("lastSeen", seen.put(source, time)))
+  }
+
+  @Synchronized
+  fun aiPendingCount(context: Context) = readFile(context).optJSONObject("aiPending")?.length() ?: 0
 
   @Synchronized
   fun isEnabled(context: Context, packageName: String) = sources[packageName]?.let { enabled(readFile(context), it) } ?: false
