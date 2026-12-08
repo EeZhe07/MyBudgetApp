@@ -268,7 +268,19 @@ function ScheduleOptions({ label, value, options, onSelect }) {
   );
 }
 
-export function PaymentInbox({ drafts, matches = [], busy, account, category, onMatch, onReview, onDecline, onAccept, onClose }) {
+// Where a captured payment would go, from what you chose before for this merchant and app.
+function draftRoute(draft, suggestion) {
+  const account = suggestion.account?.name;
+  if (draft.type === 'incoming_transfer') return ['Choose where this money came from', account ? 'To ' + account : 'Choose receiving account'];
+  if (draft.type === 'transfer') return [account ?? 'Choose an account', 'Choose destination'];
+  return [account ?? (draft.type === 'income' ? 'Choose receiving account' : 'Choose an account'),
+    suggestion.categoryName ?? 'Choose a category'];
+}
+
+const noSuggestion = () => ({ account: null, category: null, categoryName: null });
+
+export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestion, duplicateOf = () => null, onSame,
+  onMatch, onReview, onDecline, onAccept, onClose }) {
   const pending = new Set(drafts.map(draft => draft.id));
   return (
     <PocketSheet title="Payment inbox" onClose={onClose}>
@@ -290,7 +302,13 @@ export function PaymentInbox({ drafts, matches = [], busy, account, category, on
             </TouchableOpacity>
           </View>
         ))}
-        {drafts.map(draft => (
+        {drafts.map(draft => {
+          const suggestion = suggest(draft);
+          const duplicate = duplicateOf(draft);
+          const ready = ['expense', 'income'].includes(draft.type) && suggestion.account && suggestion.category;
+          const remembered = suggestion.rememberedCategory || suggestion.rememberedAccount;
+          const disabled = busy != null;
+          return (
           <View key={draft.id} style={styles.draft}>
             <View style={styles.draftHeader}>
               <PocketIcon name="receipt" color={pocket.action} />
@@ -301,23 +319,35 @@ export function PaymentInbox({ drafts, matches = [], busy, account, category, on
               </View>
               <Text style={styles.draftAmount}>{money(draft.amountSen / 100)}</Text>
             </View>
-            <Text style={styles.draftRoute}>{(draft.type === 'incoming_transfer'
-              ? ['Choose where this money came from', draft.source === 'tng' && account ? 'To ' + account : 'Choose receiving account']
-              : [draft.source === 'tng' && account ? account : draft.type === 'income' ? 'Choose receiving account' : 'Choose an account',
-                draft.type === 'transfer' ? 'Choose destination' : draft.source === 'tng' ? category ?? 'Choose a category' : 'Review details']).join('  ·  ')}</Text>
+            <Text style={styles.draftRoute}>{draftRoute(draft, suggestion).join('  ·  ')}</Text>
+            {remembered && !duplicate && <Text style={styles.muted}>Filled in from your last payment here</Text>}
+            {duplicate && <Text style={styles.draftWarn}>
+              Looks like you already recorded this: {duplicate.title || 'a record'} ({duplicate.assetName}) at{' '}
+              {new Date(duplicate.date).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit' })}.
+            </Text>}
             <View style={[styles.saveRow, styles.draftActions]} accessibilityState={{ busy: busy === draft.id }}>
-              <TouchableOpacity accessibilityRole="button" disabled={busy != null} style={[styles.save, styles.draftButton, busy != null && styles.saveDisabled]} onPress={() => onAccept(draft)}>
-                <Text style={[styles.saveText, busy != null && styles.muted]}>{draft.type === 'incoming_transfer' ? 'Review' : 'Accept'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" disabled={busy != null} style={[styles.saveAnother, styles.draftButton]} onPress={() => onDecline(draft)}>
-                <Text style={[styles.link, styles.muted]}>Decline</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" disabled={busy != null} style={[styles.saveAnother, styles.draftButton, styles.draftEdit]} onPress={() => onReview(draft)}>
+              {duplicate ? <>
+                <TouchableOpacity accessibilityRole="button" disabled={disabled} style={[styles.save, styles.draftButton, disabled && styles.saveDisabled]} onPress={() => onSame(draft, duplicate)}>
+                  <Text style={[styles.saveText, disabled && styles.muted]}>Same payment</Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" disabled={disabled} style={[styles.saveAnother, styles.draftButton]} onPress={() => onAccept(draft)}>
+                  <Text style={styles.link}>{ready ? 'Different' : 'Review'}</Text>
+                </TouchableOpacity>
+              </> : <>
+                <TouchableOpacity accessibilityRole="button" disabled={disabled} style={[styles.save, styles.draftButton, disabled && styles.saveDisabled]} onPress={() => onAccept(draft)}>
+                  <Text style={[styles.saveText, disabled && styles.muted]}>{ready ? 'Accept' : 'Review'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" disabled={disabled} style={[styles.saveAnother, styles.draftButton]} onPress={() => onDecline(draft)}>
+                  <Text style={[styles.link, styles.muted]}>Decline</Text>
+                </TouchableOpacity>
+              </>}
+              <TouchableOpacity accessibilityRole="button" disabled={disabled} style={[styles.saveAnother, styles.draftButton, styles.draftEdit]} onPress={() => onReview(draft)}>
                 <PocketIcon name="edit" size={16} color={pocket.action} /><Text style={styles.link}>Edit</Text>
               </TouchableOpacity>
             </View>
           </View>
-        ))}
+          );
+        })}
       </ScrollView>
     </PocketSheet>
   );
@@ -378,6 +408,7 @@ const styles = StyleSheet.create({
   draftTitle: { color: pocket.ink, fontSize: 15, fontWeight: '800', flexShrink: 1 },
   draftAmount: { color: pocket.ink, fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'], maxWidth: '45%', textAlign: 'right' },
   draftRoute: { color: pocket.action, backgroundColor: pocket.blush, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13 },
+  draftWarn: { color: pocket.danger, backgroundColor: pocket.peach, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13, fontWeight: '600' },
   draftActions: { flexWrap: 'wrap' },
   draftButton: { flexBasis: 'auto', flexGrow: 1, flexShrink: 0 },
   draftEdit: { flexDirection: 'row', gap: 4, borderWidth: 1, borderColor: pocket.line, borderRadius: 8 },

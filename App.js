@@ -14,6 +14,7 @@ import ImportTransactions from './screens/ImportTransactions';
 import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
 import * as SecureStore from 'expo-secure-store';
 import { draftsFromExtract, flagDuplicates, toReviewDrafts } from './lib/import-transactions';
+import { buildCaptureMemory, findLedgerDuplicate, suggestForDraft } from './lib/capture-memory';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
@@ -399,6 +400,12 @@ function BudgetApp() {
   useEffect(() => {
     const handleDeepLink = (event) => {
       const url = event.url || event;
+      // Tapping a captured-payment notification opens the Payment inbox; the app refreshes the
+      // capture queue whenever it comes to the front.
+      if (/^mybudgetapp(?:-test)?:\/\/capture(?:\/[0-9a-f]{64})?\/?$/.test(url)) {
+        if (!savingTransaction.current) setPaymentInboxVisible(true);
+        return;
+      }
       if (/^mybudgetapp(?:-test)?:\/\/add\/?(?:[?#].*)?$/.test(url) && !savingTransaction.current) {
         // Auto-open Add Transaction Modal
         clearEntryExtras();
@@ -563,7 +570,10 @@ function BudgetApp() {
           }
         };
         await importQueue();
-        setDrafts(await budgetStore.pendingDrafts());
+        const pending = await budgetStore.pendingDrafts();
+        setDrafts(pending);
+        // Nothing left to review: remove any captured-payment notification still showing.
+        if (!pending.length) await tngCapture.clearCaptureNotifications?.();
         let status = await tngCapture.status();
         // Access is granted but Android is not delivering alerts: ask it to bind the listener again,
         // at most once a minute so a slow bind is not interrupted.
@@ -599,6 +609,14 @@ function BudgetApp() {
     refresh.finally(() => { refreshingCapture.current = null; });
     return refresh;
   };
+
+  // A payment accepted, declined or linked no longer needs its notification.
+  const shownDrafts = useRef(new Set());
+  useEffect(() => {
+    const current = new Set(drafts.map(draft => draft.id));
+    for (const id of shownDrafts.current) if (!current.has(id)) tngCapture?.clearCaptureNotification?.(id).catch(() => {});
+    shownDrafts.current = current;
+  }, [drafts]);
 
   const captureAction = async action => {
     try {
@@ -643,6 +661,16 @@ function BudgetApp() {
   const wallets = assets.filter(asset => !asset.archived && isTngAccount(asset.name));
   const draftAccount = wallets.length === 1 ? wallets[0] : null;
   const draftCategory = categories.expense.find(item => item.id === 'other');
+  const captureMemory = useMemo(() => buildCaptureMemory(transactions), [transactions]);
+  // Category and account to pre-fill for a captured payment: what you chose for this merchant and
+  // payment app before, falling back to your only TNG wallet and "Other" for TNG payments.
+  const draftSuggestion = draft => {
+    const remembered = suggestForDraft(draft, captureMemory, { assets, categories });
+    const account = remembered.account ?? (draft.source === 'tng' ? draftAccount : null);
+    const category = remembered.category ?? (draft.source === 'tng' && draft.type === 'expense' ? draftCategory ?? null : null);
+    return { ...remembered, account, category, categoryName: category ? categoryLabel(category) : null };
+  };
+  const draftDuplicate = draft => findLedgerDuplicate(draft, transactions, draftSuggestion(draft).account?.id ?? null);
   const draftFields = draft => {
     const date = new Date(draft.postedAt);
     return {
@@ -669,8 +697,9 @@ function BudgetApp() {
     setNote(fields.note);
     setTransactionDate(fields.transactionDate);
     setTransactionTime(fields.transactionTime);
-    setSelectedCategory(categories[nextType]?.find(category => category.id === 'other') ?? null);
-    setSelectedAssetId(!incoming && draft.source === 'tng' ? draftAccount?.id ?? null : null);
+    const suggestion = draftSuggestion(draft);
+    setSelectedCategory(suggestion.category ?? categories[nextType]?.find(category => category.id === 'other') ?? null);
+    setSelectedAssetId(!incoming ? suggestion.account?.id ?? null : null);
     setModalVisible(true);
   };
 
@@ -724,7 +753,9 @@ function BudgetApp() {
   const resolveDraft = async (draft, accept) => {
     if (resolvingDraft.current || savingTransaction.current) return;
     const fields = draftFields(draft);
-    if (accept && (draft.type !== 'expense' || draft.source !== 'tng' || !draftAccount || !draftCategory || !fields.amount || !fields.transactionDate)) {
+    const suggestion = draftSuggestion(draft);
+    if (accept && (!['expense', 'income'].includes(draft.type) || !suggestion.account || !suggestion.category ||
+        !fields.amount || !fields.transactionDate)) {
       reviewDraft(draft);
       return;
     }
@@ -733,8 +764,8 @@ function BudgetApp() {
     try {
       if (accept) {
         await handleSaveTransaction(true, {
-          ...fields, draftId: draft.id, selectedAssetId: draftAccount.id, selectedCategory: draftCategory,
-          type: 'expense', editingId: null, fundingGoalId: null, toAssetId: null,
+          ...fields, draftId: draft.id, selectedAssetId: suggestion.account.id, selectedCategory: suggestion.category,
+          type: draft.type, editingId: null, fundingGoalId: null, toAssetId: null,
           capturedAt: draft.postedAt,
           reimbursable: false, reimbursementFor: null, ruleDraft: null,
         });
@@ -746,6 +777,29 @@ function BudgetApp() {
       showAlert('Could not update payment', error.message);
     } finally {
       resolvingDraft.current = false;
+      setDraftBusy(null);
+    }
+  };
+
+  const linkDuplicate = async (draft, entry) => {
+    if (resolvingDraft.current || savingTransaction.current) return;
+    resolvingDraft.current = true;
+    savingTransaction.current = true;
+    setDraftBusy(draft.id);
+    try {
+      const linked = await budgetStore.linkDraftToTransaction(draft.id, entry.id);
+      if (linked) {
+        setTransactions(current => current.map(item => item.id === linked.id ? linked : item));
+        setDrafts(current => current.filter(item => item.id !== draft.id));
+      } else {
+        setDrafts(await budgetStore.pendingDrafts());
+        showAlert('Payment changed', 'Review the current alerts in your inbox.');
+      }
+    } catch (error) {
+      showAlert('Could not link payment', error.message);
+    } finally {
+      resolvingDraft.current = false;
+      savingTransaction.current = false;
       setDraftBusy(null);
     }
   };
@@ -1413,6 +1467,10 @@ function BudgetApp() {
       onBatterySettings={tngCapture?.openBatterySettings ? () => captureAction(() => tngCapture.openBatterySettings()) : undefined}
       onAppInfo={tngCapture?.openAppInfo ? () => captureAction(() => tngCapture.openAppInfo()) : undefined}
       onAutostart={tngCapture?.openAutostartSettings ? () => captureAction(() => tngCapture.openAutostartSettings()) : undefined}
+      onNotifications={tngCapture?.openNotificationSettings ? () => captureAction(async () => {
+        // Ask once in the app; if Android will not ask again, open this app's notification settings.
+        if (!await requestReminderPermission().catch(() => false)) await tngCapture.openNotificationSettings();
+      }) : undefined}
       helper={{ mode: aiMode, onMode: chooseAiMode, keySaved: aiKey.saved, keyEnding: aiKey.ending,
         onSaveKey: saveIlmuKey, onRemoveKey: removeIlmuKey,
         address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
@@ -1740,9 +1798,8 @@ function BudgetApp() {
         )}
 
         {paymentInboxVisible && (
-          <PaymentInbox drafts={drafts} busy={draftBusy} account={draftAccount?.name}
-            matches={transferMatches} onMatch={reviewTransferMatch}
-            category={draftCategory ? categoryLabel(draftCategory) : null}
+          <PaymentInbox drafts={drafts} busy={draftBusy} suggest={draftSuggestion} duplicateOf={draftDuplicate}
+            onSame={linkDuplicate} matches={transferMatches} onMatch={reviewTransferMatch}
             onReview={reviewDraft} onDecline={draft => resolveDraft(draft, false)} onAccept={draft => resolveDraft(draft, true)}
             onClose={() => { if (!resolvingDraft.current) setPaymentInboxVisible(false); }} />
         )}

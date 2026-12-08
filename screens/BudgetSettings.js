@@ -102,7 +102,7 @@ export function captureHealth(capture, enabledCount) {
 
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
-  onReconnect, onBatterySettings, onAppInfo, onAutostart, helper,
+  onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
   onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -144,6 +144,12 @@ export default function BudgetSettings({
                   <>
                     <Text style={styles.body}>On Xiaomi, Redmi and POCO phones, turn on Autostart for MyBudgetApp. Without it, alerts stop reaching the app once it is closed.</Text>
                     {onAutostart && <TextAction label="Autostart settings" onPress={onAutostart} />}
+                  </>
+                )}
+                {capture.granted && capture.notificationsEnabled === false && onNotifications && (
+                  <>
+                    <Text style={styles.body}>Turn on notifications to get a tap-to-review alert for each payment the app captures.</Text>
+                    <TextAction label="Turn on notifications" onPress={onNotifications} />
                   </>
                 )}
                 {capture.granted && capture.batteryUnrestricted === false && (

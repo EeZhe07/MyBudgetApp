@@ -2,6 +2,7 @@ package expo.modules.tngcapture
 
 import android.content.Context
 import android.util.AtomicFile
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
@@ -86,14 +87,29 @@ internal object CaptureQueue {
     val pending = state.optJSONObject("aiPending") ?: return
     val notice = pending.optJSONObject(id) ?: return
     if (notice.optString("evidence") != evidence) return
+    var announce = false
     if (type in setOf("expense", "income", "transfer", "incoming_transfer") && amountSen in 1..999999999) {
       val drafts = state.optJSONObject("drafts") ?: JSONObject()
-      if (!drafts.has(id)) drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
-        .put("postedAt", notice.getLong("postedAt")).put("type", type).put("amountSen", amountSen))
+      if (!drafts.has(id)) {
+        drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
+          .put("postedAt", notice.getLong("postedAt")).put("type", type).put("amountSen", amountSen))
+        announce = firstNotice(state, id)
+      }
       state.put("drafts", drafts)
     }
     pending.remove(id)
     writeFile(context, state)
+    if (announce) CaptureNotifier.post(context, id, notice.getString("source"), type, amountSen.toLong(), null)
+  }
+
+  // Remembers the last 300 payments already announced, so an alert seen again is not announced twice.
+  private fun firstNotice(state: JSONObject, id: String): Boolean {
+    val notified = state.optJSONArray("notified") ?: JSONArray()
+    for (index in 0 until notified.length()) if (notified.optString(index) == id) return false
+    notified.put(id)
+    while (notified.length() > 300) notified.remove(0)
+    state.put("notified", notified)
+    return true
   }
 
   @Synchronized
@@ -149,7 +165,9 @@ internal object CaptureQueue {
       .put("type", payment.type)
       .put("source", provider)
       .put("postedAt", time))
+    val announce = firstNotice(state, id)
     writeFile(context, state.put("drafts", drafts))
+    if (announce) CaptureNotifier.post(context, id, provider, payment.type, payment.amountSen, payment.merchant)
   }
 
   private fun draftId(eventKey: String) = MessageDigest.getInstance("SHA-256").digest(eventKey.toByteArray())
