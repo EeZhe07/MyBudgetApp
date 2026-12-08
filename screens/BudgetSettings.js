@@ -73,7 +73,7 @@ export function captureHealth(capture, enabledCount) {
 
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
-  onReconnect, onBatterySettings, onAppInfo, helper,
+  onReconnect, onBatterySettings, onAppInfo, onAutostart, helper,
   onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -111,6 +111,12 @@ export default function BudgetSettings({
                   <Text style={styles.body}>If Android says the setting is restricted, open App info, tap ⋮ and choose Allow restricted settings, then try again.</Text>
                 )}
                 {!capture.granted && onAppInfo && <TextAction label="Open app info" onPress={onAppInfo} />}
+                {capture.granted && capture.needsAutostart && (
+                  <>
+                    <Text style={styles.body}>On Xiaomi, Redmi and POCO phones, turn on Autostart for MyBudgetApp. Without it, alerts stop reaching the app once it is closed.</Text>
+                    {onAutostart && <TextAction label="Autostart settings" onPress={onAutostart} />}
+                  </>
+                )}
                 {capture.granted && capture.batteryUnrestricted === false && (
                   <>
                     <Text style={styles.body}>Battery saving can stop capture while the app is closed. Set MyBudgetApp to Unrestricted.</Text>

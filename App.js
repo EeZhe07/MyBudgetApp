@@ -1365,6 +1365,7 @@ function BudgetApp() {
       onReconnect={tngCapture?.reconnect ? () => { lastReconnect.current = 0; return captureAction(() => tngCapture.reconnect()); } : undefined}
       onBatterySettings={tngCapture?.openBatterySettings ? () => captureAction(() => tngCapture.openBatterySettings()) : undefined}
       onAppInfo={tngCapture?.openAppInfo ? () => captureAction(() => tngCapture.openAppInfo()) : undefined}
+      onAutostart={tngCapture?.openAutostartSettings ? () => captureAction(() => tngCapture.openAutostartSettings()) : undefined}
       helper={{ address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
       onInbox={openInbox}
       onBackup={async () => {
