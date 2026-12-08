@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { DEFAULT_HELPER_URL, checkHelper, interpretMessage, normalizeHelperUrl, offlineMessage, setHelperUrl, getHelperUrl }
+import { DEFAULT_HELPER_URL, checkAi, configureAi, interpretMessage, normalizeHelperUrl, offlineMessage, setHelperUrl, getHelperUrl }
   from '../lib/ilmu-client.js';
 
 test('helper address accepts https and the USB loopback, rejects plain http elsewhere', () => {
@@ -29,17 +29,18 @@ test('offline messages explain how to start the USB helper', () => {
 
 test('requests go to the configured address and report offline clearly', async t => {
   const realFetch = globalThis.fetch;
+  configureAi({ mode: 'helper' });
   t.after(() => { globalThis.fetch = realFetch; setHelperUrl(DEFAULT_HELPER_URL); });
   const urls = [];
   globalThis.fetch = async url => { urls.push(url); throw new TypeError('Network request failed'); };
   setHelperUrl('https://helper.example.com');
   await assert.rejects(interpretMessage('kopi 5', [], [], { expense: [], income: [] }), /could not reach https:\/\/helper\.example\.com/i);
-  const health = await checkHelper();
+  const health = await checkAi();
   assert.equal(health.ok, false);
   assert.deepEqual(urls, ['https://helper.example.com/interpret', 'https://helper.example.com/health']);
 
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status: 200 });
-  assert.deepEqual(await checkHelper(), { ok: true, message: 'Connected to the AI helper.' });
+  assert.deepEqual(await checkAi(), { ok: true, message: 'Connected to the AI helper.' });
 });
 
 test('backend answers the health check without calling ILMU', async t => {

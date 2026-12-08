@@ -21,40 +21,69 @@ function ActionRow({ icon, label, description, onPress, divided, expanded }) {
 
 const formatTime = time => new Date(time).toLocaleString('en-MY');
 
-function HelperSection({ address, health, onTest, onSave }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(address);
+function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveKey, address, health, onTest, onSave }) {
+  const [editing, setEditing] = useState(null); // 'key' | 'address' | null
+  const [draft, setDraft] = useState('');
   const [error, setError] = useState(null);
+  const open = (field, value) => { setDraft(value); setError(null); setEditing(field); };
+  const close = () => { setDraft(''); setError(null); setEditing(null); };
   const save = async () => {
-    const problem = await onSave(draft);
+    const problem = await (editing === 'key' ? onSaveKey : onSave)(draft);
     setError(problem);
-    if (!problem) setEditing(false);
+    if (!problem) close();
   };
+  const direct = mode === 'direct';
   return (
     <View style={styles.section}>
       <SectionHeader title="AI helper" />
       <View style={[pocketLayout.card, styles.list, styles.helperCard]}>
-        <Text style={styles.rowTitle}>Helper address</Text>
+        <View style={styles.segment} accessibilityRole="radiogroup">
+          {[['direct', 'Direct'], ['helper', 'USB helper']].map(([value, label]) => (
+            <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
+              onPress={() => { close(); onMode(value); }} style={[styles.segmentItem, mode === value && styles.segmentActive]}>
+              <Text style={[styles.segmentText, mode === value && styles.segmentTextActive]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <Text style={styles.body}>
+          {direct
+            ? 'The app sends AI requests straight to ILMU using your key, stored encrypted on this phone. Works anywhere with internet.'
+            : 'AI requests go to the helper server on your computer over USB, or to another https address.'}
+        </Text>
         {editing ? (
           <>
-            <TextInput accessibilityLabel="AI helper address" value={draft} onChangeText={setDraft} autoCapitalize="none"
-              autoCorrect={false} keyboardType="url" style={styles.input} placeholder="http://127.0.0.1:4319" />
+            <TextInput accessibilityLabel={editing === 'key' ? 'ILMU API key' : 'AI helper address'} value={draft} onChangeText={setDraft}
+              autoCapitalize="none" autoCorrect={false} secureTextEntry={editing === 'key'} keyboardType={editing === 'key' ? 'default' : 'url'}
+              style={styles.input} placeholder={editing === 'key' ? 'Paste your ILMU API key' : 'http://127.0.0.1:4319'} />
             {error && <Text style={[styles.body, styles.warn]}>{error}</Text>}
             <View style={styles.row}>
               <TextAction label="Save" onPress={save} />
-              <TextAction label="Cancel" onPress={() => { setDraft(address); setError(null); setEditing(false); }} />
+              <TextAction label="Cancel" onPress={close} />
+            </View>
+          </>
+        ) : direct ? (
+          <>
+            <Text style={styles.rowTitle}>ILMU key</Text>
+            <Text style={styles.body}>{keySaved ? 'Saved on this phone · ends in ' + keyEnding : 'Not added yet'}</Text>
+            <View style={styles.row}>
+              {keySaved && <TextAction label="Test connection" icon="refresh" onPress={onTest} />}
+              <TextAction label={keySaved ? 'Replace key' : 'Add key'} onPress={() => open('key', '')} />
+              {keySaved && <TextAction label="Remove" onPress={() => Alert.alert('Remove ILMU key?',
+                'The AI stops working in Direct mode until you add a key again.',
+                [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: onRemoveKey }])} />}
             </View>
           </>
         ) : (
           <>
+            <Text style={styles.rowTitle}>Helper address</Text>
             <Text style={styles.body} selectable>{address}</Text>
             <View style={styles.row}>
               <TextAction label="Test connection" icon="refresh" onPress={onTest} />
-              <TextAction label="Change" onPress={() => { setDraft(address); setEditing(true); }} />
+              <TextAction label="Change" onPress={() => open('address', address)} />
             </View>
           </>
         )}
-        {health && (
+        {health && !editing && (
           <Text accessibilityLiveRegion="polite" style={[styles.body, !health.ok && !health.checking && styles.warn]}>
             {health.message}
           </Text>
@@ -157,7 +186,7 @@ export default function BudgetSettings({
                 {typeof capture.aiEnabled === 'boolean' && <View style={[styles.sourceRow, styles.divider]}>
                   <View style={styles.grow}>
                     <Text style={styles.rowTitle}>AI for unfamiliar alerts</Text>
-                    <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through your connected helper. Review suggested payments and money received in your inbox.</Text>
+                    <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through the AI helper below. Review suggested payments and money received in your inbox.</Text>
                   </View>
                   <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle} />
                 </View>}
@@ -229,6 +258,11 @@ const styles = StyleSheet.create({
   warn: { color: '#A4462F' },
   helperCard: { paddingVertical: 14, gap: 6 },
   row: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },
+  segment: { flexDirection: 'row', backgroundColor: pocket.paper, borderRadius: 12, padding: 3, gap: 3 },
+  segmentItem: { flex: 1, minHeight: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  segmentActive: { backgroundColor: pocket.white },
+  segmentText: { color: pocket.muted, fontWeight: '700', fontSize: 14 },
+  segmentTextActive: { color: pocket.action },
   input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, paddingHorizontal: 12,
     color: pocket.ink, backgroundColor: pocket.white, fontSize: 14 },
   notice: { paddingLeft: 12, paddingVertical: 8, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },

@@ -11,6 +11,18 @@ import { money, PocketIcon, pocket, TextAction } from './budgetUi';
 import { helperText, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper';
 import { draftsFromExtract, flagDuplicates, toReviewDrafts } from '../lib/import-transactions';
 import ImportReview from './ImportReview';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { aiImageSize } from '../lib/ai-image';
+
+async function shrinkForAi(asset) {
+  const context = ImageManipulator.manipulate(asset.uri);
+  const size = aiImageSize(asset.width, asset.height);
+  if (size) context.resize(size);
+  const rendered = await context.renderAsync();
+  const saved = await rendered.saveAsync({ compress: 0.75, format: SaveFormat.JPEG, base64: true });
+  if (!saved.base64) throw new Error('Image could not be encoded');
+  return saved;
+}
 
 function actionLabel(language, key) {
   const labels = {
@@ -220,11 +232,18 @@ export default function FinanceHelper(props) {
     Keyboard.dismiss();
     const pickImage = async () => {
       try {
-      const image = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
+      const image = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
       if (!image.canceled) {
         const asset = image.assets[0];
-        setAttachment({ kind: 'image', name: asset.fileName ?? 'Receipt image', uri: asset.uri,
-          base64: asset.base64, mimeType: detectedImageMimeType(asset.base64, asset.mimeType) });
+        const name = asset.fileName ?? 'Receipt image';
+        try {
+          const shrunk = await shrinkForAi(asset);
+          setAttachment({ kind: 'image', name, uri: shrunk.uri, base64: shrunk.base64, mimeType: 'image/jpeg' });
+        } catch {
+          // Keep the original if this image format cannot be re-encoded.
+          const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
+          setAttachment({ kind: 'image', name, uri: asset.uri, base64, mimeType: detectedImageMimeType(base64, asset.mimeType) });
+        }
       }
       } catch (problem) { setError(problem instanceof Error ? problem.message : tr('Could not attach that image.', 'Tidak dapat melampirkan imej itu.', '无法附加该图片。')); }
     };

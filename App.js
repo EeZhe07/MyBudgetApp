@@ -11,7 +11,8 @@ import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FinanceHelper from './screens/FinanceHelper';
 import ImportTransactions from './screens/ImportTransactions';
-import { checkHelper, classifyNotice, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
+import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
+import * as SecureStore from 'expo-secure-store';
 import { draftsFromExtract, flagDuplicates, toReviewDrafts } from './lib/import-transactions';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
@@ -42,6 +43,7 @@ import { IdentityIcon, PocketIcon, TextAction, categoryLabel, dateLabel, groupTr
 import { BudgetLimit, DatePicker, FilterPicker, MonthPicker, NewCategory } from './screens/BudgetPickers';
 
 const tngCapture = Platform.OS === 'android' ? requireOptionalNativeModule('TngCapture') : null;
+const ILMU_KEY_NAME = 'ilmu-api-key';
 const canCopyTransaction = entry => !['adjustment', 'goal_deposit'].includes(entry.subType);
 
 const theme = {
@@ -209,9 +211,12 @@ function BudgetApp() {
   const helperPreferences = useRef(null);
   const [helperAddress, setHelperAddress] = useState(getHelperUrl());
   const [helperHealth, setHelperHealth] = useState(null);
-  const testHelper = async (url = getHelperUrl()) => {
-    setHelperHealth({ checking: true, message: 'Checking the AI helper…' });
-    setHelperHealth(await checkHelper(url));
+  const [aiMode, setAiMode] = useState('helper');
+  const [aiKey, setAiKey] = useState({ saved: false, ending: '' });
+  const ilmuKey = useRef(undefined);
+  const testHelper = async () => {
+    setHelperHealth({ checking: true, message: 'Checking the AI connection…' });
+    setHelperHealth(await checkAi());
   };
   const saveHelperAddress = async input => {
     const url = normalizeHelperUrl(input);
@@ -219,13 +224,55 @@ function BudgetApp() {
     setHelperUrl(url);
     setHelperAddress(url);
     await AsyncStorage.setItem('helper-url', url).catch(() => {});
-    testHelper(url);
+    testHelper();
     return null;
   };
+  const chooseAiMode = async next => {
+    configureAi({ mode: next });
+    setAiMode(next);
+    setHelperHealth(null);
+    await AsyncStorage.setItem('ai-mode', next).catch(() => {});
+  };
+  // The ILMU key lives only in the phone's encrypted keystore, never in app state or backups.
+  const saveIlmuKey = async input => {
+    const value = String(input ?? '').trim();
+    if (!/^\S{16,400}$/.test(value)) return 'Paste the whole ILMU API key (no spaces).';
+    await SecureStore.setItemAsync(ILMU_KEY_NAME, value, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+    ilmuKey.current = value;
+    setAiKey({ saved: true, ending: value.slice(-4) });
+    await chooseAiMode('direct');
+    testHelper();
+    return null;
+  };
+  const removeIlmuKey = async () => {
+    await SecureStore.deleteItemAsync(ILMU_KEY_NAME).catch(() => {});
+    ilmuKey.current = null;
+    setAiKey({ saved: false, ending: '' });
+    setHelperHealth(null);
+  };
   useEffect(() => {
-    AsyncStorage.getItem('helper-url').then(saved => {
-      if (saved) { setHelperUrl(saved); setHelperAddress(getHelperUrl()); }
-    }).catch(() => {});
+    configureAi({
+      getKey: async () => {
+        if (ilmuKey.current === undefined) ilmuKey.current = await SecureStore.getItemAsync(ILMU_KEY_NAME).catch(() => null);
+        return ilmuKey.current;
+      },
+      usage: {
+        read: async () => JSON.parse(await AsyncStorage.getItem('ai-usage') ?? 'null'),
+        write: value => AsyncStorage.setItem('ai-usage', JSON.stringify(value)),
+      },
+    });
+    (async () => {
+      const [savedUrl, savedMode, key] = await Promise.all([
+        AsyncStorage.getItem('helper-url'), AsyncStorage.getItem('ai-mode'),
+        SecureStore.getItemAsync(ILMU_KEY_NAME).catch(() => null),
+      ]);
+      if (savedUrl) { setHelperUrl(savedUrl); setHelperAddress(getHelperUrl()); }
+      ilmuKey.current = key;
+      setAiKey({ saved: Boolean(key), ending: key ? key.slice(-4) : '' });
+      const mode = savedMode === 'direct' || savedMode === 'helper' ? savedMode : key ? 'direct' : 'helper';
+      configureAi({ mode });
+      setAiMode(mode);
+    })().catch(() => {});
   }, []);
   useEffect(() => {
     let mounted = true;
@@ -1366,7 +1413,9 @@ function BudgetApp() {
       onBatterySettings={tngCapture?.openBatterySettings ? () => captureAction(() => tngCapture.openBatterySettings()) : undefined}
       onAppInfo={tngCapture?.openAppInfo ? () => captureAction(() => tngCapture.openAppInfo()) : undefined}
       onAutostart={tngCapture?.openAutostartSettings ? () => captureAction(() => tngCapture.openAutostartSettings()) : undefined}
-      helper={{ address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
+      helper={{ mode: aiMode, onMode: chooseAiMode, keySaved: aiKey.saved, keyEnding: aiKey.ending,
+        onSaveKey: saveIlmuKey, onRemoveKey: removeIlmuKey,
+        address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
       onInbox={openInbox}
       onBackup={async () => {
         try {
