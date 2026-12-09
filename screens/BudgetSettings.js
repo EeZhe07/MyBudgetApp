@@ -199,7 +199,7 @@ export default function BudgetSettings({
                 {capture.aiEnabled && (aiCaptureError || capture.aiQueued > 0) && (
                   <View style={styles.notice}>
                     <Text style={[styles.body, styles.warn]}>
-                      {aiCaptureError ? 'AI helper offline' : 'Waiting for the AI helper'}
+                      {aiCaptureError || 'Waiting for the AI'}
                       {capture.aiQueued > 0 ? ' · ' + capture.aiQueued + (capture.aiQueued === 1 ? ' alert' : ' alerts') + ' queued' : ''}
                     </Text>
                     <TextAction label="Retry queued alerts" icon="refresh" onPress={onRefresh} />

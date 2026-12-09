@@ -93,3 +93,18 @@ test('large photos are scaled to 2000 px on the longest side', () => {
   assert.equal(aiImageSize(800, 600), null);
   assert.equal(aiImageSize(undefined, 600), null);
 });
+
+test('an unusable answer for one alert is told apart from ILMU being unreachable', async t => {
+  configureAi({ mode: 'direct', getKey: async () => 'synthetic-ilmu-key-0000', usage: memoryUsage() });
+  let reply = () => ilmuReply({ type: 'maybe', amountSen: 800 });
+  withFetch(t, (...args) => reply(...args));
+  await assert.rejects(classifyNotice('Paid RM8.00 to cafe'), error => error.unusable === true);
+  reply = () => new Response('not json', { status: 200 });
+  await assert.rejects(classifyNotice('Paid RM8.00 to cafe'), error => error.unusable === true);
+  reply = () => new Response('{}', { status: 402 });
+  await assert.rejects(classifyNotice('Paid RM8.00 to cafe'), error => !error.unusable && /insufficient credit/.test(error.message));
+  reply = () => { throw new TypeError('Network request failed'); };
+  await assert.rejects(classifyNotice('Paid RM8.00 to cafe'), error => !error.unusable && /Could not reach ILMU/.test(error.message));
+  configureAi({ mode: 'direct', getKey: async () => null });
+  await assert.rejects(classifyNotice('Paid RM8.00 to cafe'), error => !error.unusable && /Add your ILMU key/.test(error.message));
+});

@@ -124,7 +124,7 @@ function BudgetApp() {
   const lastUsedAssetId = useRef(null);
   const [draftId, setDraftId] = useState(null);
   const [captureStatus, setCaptureStatus] = useState(null);
-  const [aiCaptureError, setAiCaptureError] = useState(false);
+  const [aiCaptureError, setAiCaptureError] = useState(null);
   const [captureError, setCaptureError] = useState(false);
   const savingTransaction = useRef(false);
   const refreshingCapture = useRef(null);
@@ -586,18 +586,26 @@ function BudgetApp() {
           status = await tngCapture.status();
         }
         setCaptureStatus(status);
-        setAiCaptureError(false);
+        setAiCaptureError(null);
         if (status.aiEnabled) {
           try {
             const notices = Object.values(JSON.parse(await tngCapture.aiPending()));
             for (const notice of notices) {
               const current = JSON.parse(await tngCapture.aiPending())[notice.id];
               if (current?.evidence !== notice.evidence) continue;
-              const result = await classifyNotice(notice.evidence);
+              let result;
+              try {
+                result = await classifyNotice(notice.evidence);
+              } catch (error) {
+                // ILMU answered but nothing usable came back for this alert: set it aside so it does not
+                // block the alerts behind it or spend the daily limit on every refresh.
+                if (!error?.unusable) throw error;
+                result = { type: 'unreadable' };
+              }
               await tngCapture.resolveAi(notice.id, notice.evidence, result.type, result.amountSen ?? 0);
               await importQueue();
             }
-          } catch { setAiCaptureError(true); }
+          } catch (error) { setAiCaptureError(error?.message || 'The AI could not be reached.'); }
           setDrafts(await budgetStore.pendingDrafts());
           setCaptureStatus(await tngCapture.status());
         }

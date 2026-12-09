@@ -98,8 +98,13 @@ internal object CaptureQueue {
       state.put("drafts", drafts)
     }
     pending.remove(id)
+    // The AI has dealt with the alert, so it no longer shows as unmatched. One it could not read
+    // ("unreadable") stays, so the payment can still be recorded by hand.
+    val source = notice.getString("source")
+    val unmatched = state.optJSONObject("unmatchedPayments")
+    if (type != "unreadable" && unmatched?.optJSONObject(source)?.optString("id") == id) unmatched.remove(source)
     writeFile(context, state)
-    if (announce) CaptureNotifier.post(context, id, notice.getString("source"), type, amountSen.toLong(), null)
+    if (announce) CaptureNotifier.post(context, id, source, type, amountSen.toLong(), null)
   }
 
   // Remembers the last 300 payments already announced, so an alert seen again is not announced twice.
