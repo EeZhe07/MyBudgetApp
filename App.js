@@ -643,8 +643,14 @@ function BudgetApp() {
     }).catch(() => {});
   }, [storageStatus, transactions, categoryBudgets, categories, reimbursements]);
 
+  // Also on every return to the app, so turning notifications on in Android settings takes effect.
   useEffect(() => {
-    if (storageStatus === 'ready') scheduleMonthlyReview().catch(() => {});
+    if (storageStatus !== 'ready') return undefined;
+    scheduleMonthlyReview().catch(() => {});
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') scheduleMonthlyReview().catch(() => {});
+    });
+    return () => subscription.remove();
   }, [storageStatus]);
 
   // Tapping a budget alert opens this month's budget; the monthly review notification opens the review.
