@@ -306,7 +306,6 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
           const suggestion = suggest(draft);
           const duplicate = duplicateOf(draft);
           const ready = ['expense', 'income'].includes(draft.type) && suggestion.account && suggestion.category;
-          const remembered = suggestion.rememberedCategory || suggestion.rememberedAccount;
           const disabled = busy != null;
           return (
           <View key={draft.id} style={styles.draft}>
@@ -320,7 +319,7 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
               <Text style={styles.draftAmount}>{money(draft.amountSen / 100)}</Text>
             </View>
             <Text style={styles.draftRoute}>{draftRoute(draft, suggestion).join('  ·  ')}</Text>
-            {remembered && !duplicate && <Text style={styles.muted}>Filled in from your last payment here</Text>}
+            {suggestion.rememberedCategory && !duplicate && <Text style={styles.muted}>Category from your last payment here</Text>}
             {duplicate && <Text style={styles.draftWarn}>
               Looks like you already recorded this: {duplicate.title || 'a record'} ({duplicate.assetName}) at{' '}
               {new Date(duplicate.date).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit' })}.

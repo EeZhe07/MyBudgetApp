@@ -61,7 +61,7 @@ internal object CaptureNotifier {
 
   fun clear(context: Context, id: String) {
     manager(context).cancel(id, ID)
-    updateSummary(context)
+    updateSummary(context, removed = id)
   }
 
   fun clearAll(context: Context) {
@@ -79,18 +79,24 @@ internal object CaptureNotifier {
     .setOnlyAlertOnce(true)
 
   // With two or more waiting, Android bundles them under one "N payments to review" summary.
-  private fun updateSummary(context: Context) {
+  // Removing a summary also removes every notification in its group, so it stays until the
+  // last payment is reviewed, and tapping it opens the inbox without clearing the others.
+  private fun updateSummary(context: Context, removed: String? = null) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = manager(context)
-    val count = manager.activeNotifications.count { it.id == ID && it.tag != null }
-    if (count < 2) {
+    val active = manager.activeNotifications
+    val count = active.count { it.id == ID && it.tag != null && it.tag != removed }
+    val shown = active.any { it.id == SUMMARY_ID }
+    if (count == 0) {
       manager.cancel(SUMMARY_ID)
       return
     }
-    val text = "$count payments to review"
+    if (count < 2 && !shown) return
+    val text = if (count == 1) "1 payment to review" else "$count payments to review"
     manager.notify(SUMMARY_ID, builder(context)
       .setContentTitle(text)
       .setGroupSummary(true)
+      .setAutoCancel(false)
       .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
       .setPublicVersion(builder(context).setContentTitle(text).build())
       .setContentIntent(openInbox(context, null))
