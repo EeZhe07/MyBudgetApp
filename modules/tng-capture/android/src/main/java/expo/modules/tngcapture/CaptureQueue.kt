@@ -93,7 +93,7 @@ internal object CaptureQueue {
       if (!drafts.has(id)) {
         drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
           .put("postedAt", notice.getLong("postedAt")).put("type", type).put("amountSen", amountSen))
-        announce = firstNotice(state, id)
+        announce = !notified(state, id)
       }
       state.put("drafts", drafts)
     }
@@ -104,17 +104,26 @@ internal object CaptureQueue {
     val unmatched = state.optJSONObject("unmatchedPayments")
     if (type != "unreadable" && unmatched?.optJSONObject(source)?.optString("id") == id) unmatched.remove(source)
     writeFile(context, state)
-    if (announce) CaptureNotifier.post(context, id, source, type, amountSen.toLong(), null)
+    if (announce) postAndRemember(context, id, source, type, amountSen.toLong(), null)
   }
 
   // Remembers the last 300 payments already announced, so an alert seen again is not announced twice.
-  private fun firstNotice(state: JSONObject, id: String): Boolean {
-    val notified = state.optJSONArray("notified") ?: JSONArray()
-    for (index in 0 until notified.length()) if (notified.optString(index) == id) return false
-    notified.put(id)
-    while (notified.length() > 300) notified.remove(0)
-    state.put("notified", notified)
-    return true
+  // A payment is recorded only once its notification is up, so one that could not be shown
+  // (notifications off) is announced when the alert is seen again.
+  private fun notified(state: JSONObject, id: String): Boolean {
+    val notified = state.optJSONArray("notified") ?: return false
+    for (index in 0 until notified.length()) if (notified.optString(index) == id) return true
+    return false
+  }
+
+  private fun postAndRemember(context: Context, id: String, source: String, type: String, amountSen: Long, merchant: String?) {
+    if (!CaptureNotifier.post(context, id, source, type, amountSen, merchant)) return
+    val state = readFile(context)
+    if (notified(state, id)) return
+    val list = state.optJSONArray("notified") ?: JSONArray()
+    list.put(id)
+    while (list.length() > 300) list.remove(0)
+    writeFile(context, state.put("notified", list))
   }
 
   @Synchronized
@@ -170,9 +179,9 @@ internal object CaptureQueue {
       .put("type", payment.type)
       .put("source", provider)
       .put("postedAt", time))
-    val announce = firstNotice(state, id)
+    val announce = !notified(state, id)
     writeFile(context, state.put("drafts", drafts))
-    if (announce) CaptureNotifier.post(context, id, provider, payment.type, payment.amountSen, payment.merchant)
+    if (announce) postAndRemember(context, id, provider, payment.type, payment.amountSen, payment.merchant)
   }
 
   private fun draftId(eventKey: String) = MessageDigest.getInstance("SHA-256").digest(eventKey.toByteArray())

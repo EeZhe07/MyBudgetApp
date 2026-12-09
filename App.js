@@ -398,13 +398,19 @@ function BudgetApp() {
     loadData();
   }, []);
 
+  // Runs `action` once no record is being saved; checks again every 300 ms for up to a minute.
+  const afterSaving = (action, tries = 200) => {
+    if (!savingTransaction.current) action();
+    else if (tries > 0) setTimeout(() => afterSaving(action, tries - 1), 300);
+  };
+
   useEffect(() => {
     const handleDeepLink = (event) => {
       const url = event.url || event;
       // Tapping a captured-payment notification opens the Payment inbox; the app refreshes the
       // capture queue whenever it comes to the front.
       if (/^mybudgetapp(?:-test)?:\/\/capture(?:\/[0-9a-f]{64})?\/?$/.test(url)) {
-        if (!savingTransaction.current) setPaymentInboxVisible(true);
+        afterSaving(() => setPaymentInboxVisible(true));
         return;
       }
       if (/^mybudgetapp(?:-test)?:\/\/add\/?(?:[?#].*)?$/.test(url) && !savingTransaction.current) {
@@ -574,7 +580,9 @@ function BudgetApp() {
         const pending = await budgetStore.pendingDrafts();
         setDrafts(pending);
         // Nothing left to review: remove any captured-payment notification still showing.
-        if (!pending.length) await tngCapture.clearCaptureNotifications?.();
+        if (!pending.length && !Object.keys(JSON.parse(await tngCapture.readQueue())).length) {
+          await tngCapture.clearCaptureNotifications?.();
+        }
         let status = await tngCapture.status();
         // Access is granted but Android is not delivering alerts: ask it to bind the listener again,
         // at most once a minute so a slow bind is not interrupted.
@@ -636,10 +644,13 @@ function BudgetApp() {
       const saved = JSON.parse(await AsyncStorage.getItem('budget-alerts') ?? 'null');
       const { alerts, state } = checkBudgetAlerts({ transactions, limits: categoryBudgets[localDay(now).slice(0, 7)] ?? {},
         categories: categories.expense, reimbursements, saved, now });
-      await AsyncStorage.setItem('budget-alerts', JSON.stringify(state));
       for (const alert of alerts) {
-        await notifyBudget({ id: 'budget-alert-' + alert.category.id, ...budgetAlertMessage(alert, categoryLabel(alert.category)) });
+        const shown = await notifyBudget({ id: 'budget-alert-' + alert.category.id, ...budgetAlertMessage(alert, categoryLabel(alert.category)) })
+          .catch(() => false);
+        // Not shown (notifications off): keep the earlier level so the alert is tried again this month.
+        if (!shown) state.categories[alert.category.id].level = saved?.month === state.month ? saved.categories?.[alert.category.id]?.level ?? 0 : 0;
       }
+      await AsyncStorage.setItem('budget-alerts', JSON.stringify(state));
     }).catch(() => {});
   }, [storageStatus, transactions, categoryBudgets, categories, reimbursements]);
 
@@ -656,7 +667,10 @@ function BudgetApp() {
   // Tapping a budget alert opens this month's budget; the monthly review notification opens the review.
   const openRoute = useRef(null);
   openRoute.current = route => {
-    if (savingTransaction.current) return;
+    if (savingTransaction.current) {
+      afterSaving(() => openRoute.current?.(route));
+      return;
+    }
     if (route === 'budget') {
       setCurrentMonth(new Date());
       setCurrentPage('budget');

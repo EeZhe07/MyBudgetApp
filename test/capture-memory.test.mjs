@@ -62,6 +62,8 @@ test('a payment you already typed in on the same day is flagged as a likely dupl
   assert.equal(findLedgerDuplicate({ ...draft, amountSen: 801 }, [typed]), null);
   assert.equal(findLedgerDuplicate({ ...draft, postedAt: day.getTime() + 86400000 }, [typed]), null);
   assert.equal(findLedgerDuplicate({ ...draft, type: 'transfer' }, [typed]), null);
+  const deposit = { ...typed, id: 9, subType: 'goal_deposit' };
+  assert.equal(findLedgerDuplicate(draft, [deposit]), null, 'a goal deposit is not the purchase');
 });
 
 function fixture() {
@@ -98,6 +100,10 @@ test('linking an alert to a typed-in payment keeps the record and balances and c
   assert.equal(await store.linkDraftToTransaction('cap-1', 999), null);
   await store.importDrafts([{ ...draft, id: 'cap-2', amountSen: 900 }]);
   assert.equal(await store.linkDraftToTransaction('cap-2', 7), null, 'a different amount is not linked');
+  await store.importDrafts([{ ...draft, id: 'cap-3', postedAt: day.getTime() + 86400000 }]);
+  assert.equal(await store.linkDraftToTransaction('cap-3', 7), null, 'a record from another day is not linked');
+  assert.equal(await store.linkDraftToTransaction('cap-1', 7, 3), null, 'a record in another account is not linked');
+  await store.dismissDraft('cap-3');
 
   const linked = await store.linkDraftToTransaction('cap-1', 7);
   assert.equal(linked.paymentDraftId, 'cap-1');

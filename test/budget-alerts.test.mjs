@@ -54,6 +54,7 @@ test('setting or changing a limit never alerts for spending already made', () =>
   assert.deepEqual(result.alerts, []);
   result = checkBudgetAlerts({ transactions, limits: { food: 80 }, categories, saved: result.state, now });
   assert.deepEqual(result.alerts, []);
+  assert.deepEqual(result.state.categories.food, { limit: 80, level: 2 }, 'the lowered limit replaces the old one');
   result = checkBudgetAlerts({ transactions: [...transactions, spend(2, 1)], limits: { food: 80 }, categories, saved: result.state, now });
   assert.deepEqual(result.alerts, [], 'already over when the limit was lowered');
 });
@@ -86,4 +87,17 @@ test('the monthly review compares each category with its budget', () => {
   const weekly = spendingReview({ transactions, categories: { expense: categories, income: [] }, period: 'last_week', now,
     categoryBudgets: { '2026-11': { food: 100 } } });
   assert.deepEqual(weekly.budgets ?? [], []);
+});
+
+test('the review shows budgets in a month with no spending, and keeps same-named categories apart', () => {
+  const empty = spendingReview({ transactions: [], categories: { expense: categories, income: [] }, period: 'last_month', now,
+    categoryBudgets: { '2026-11': { food: 100 } } });
+  assert.deepEqual(empty.budgets.map(({ id, spent, left }) => [id, spent, left]), [['food', 0, 100]]);
+  const twins = [{ id: 'a', name: 'Snacks' }, { id: 'b', name: 'Snacks' }];
+  const report = spendingReview({
+    transactions: [spend(1, 30, 'a', new Date(2026, 10, 5, 12)), spend(2, 5, 'b', new Date(2026, 10, 6, 12))],
+    categories: { expense: twins, income: [] }, period: 'last_month', now,
+    categoryBudgets: { '2026-11': { a: 20, b: 20 } },
+  });
+  assert.deepEqual(report.budgets.map(({ id, spent }) => [id, spent]), [['a', 30], ['b', 5]]);
 });

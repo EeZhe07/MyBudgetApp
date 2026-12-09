@@ -29,12 +29,20 @@ internal object CaptureNotifier {
 
   private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-  fun enabled(context: Context) = manager(context).areNotificationsEnabled()
+  // Off when the app's notifications are off or only the captured-payments channel is turned off.
+  // The channel does not exist until the first payment is posted, which counts as on.
+  fun enabled(context: Context): Boolean {
+    val manager = manager(context)
+    if (!manager.areNotificationsEnabled()) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+    return manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+  }
 
-  fun post(context: Context, id: String, source: String, type: String, amountSen: Long, merchant: String?) {
+  // Returns whether the notification was posted.
+  fun post(context: Context, id: String, source: String, type: String, amountSen: Long, merchant: String?): Boolean {
     try {
       val manager = manager(context)
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !manager.areNotificationsEnabled()) return
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !enabled(context)) return false
       manager.createNotificationChannel(NotificationChannel(CHANNEL, "Captured payments",
         NotificationManager.IMPORTANCE_DEFAULT).apply {
         description = "One alert for each payment the app captures, so you can review it."
@@ -54,8 +62,10 @@ internal object CaptureNotifier {
         .build()
       manager.notify(id, ID, notification)
       updateSummary(context)
+      return true
     } catch (error: Exception) {
       Log.w("TngCapture", "Could not post captured-payment notification", error)
+      return false
     }
   }
 
