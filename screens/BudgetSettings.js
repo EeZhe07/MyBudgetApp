@@ -237,7 +237,7 @@ export default function BudgetSettings({
         </View>
       </View>
 
-      <Text style={styles.footer}>Budget records stay on this device unless you share an export.</Text>
+      <Text style={styles.footer}>Android also backs up your budget to your Google account and restores it when you reinstall the app or set up a new phone (turn on Backup by Google in Android settings). Your ILMU key is not included. Export a backup to keep a copy you can restore any time.</Text>
       <View style={styles.credits}><TextAction label="Icon licenses" onPress={() => Alert.alert('Icon licenses', lucideLicense)} /></View>
     </ScrollView>
   );

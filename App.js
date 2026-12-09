@@ -21,7 +21,8 @@ import { budgetStore } from './lib/budget-db';
 import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, localDay, netExpense, reimbursementIssue,
   paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
 import { postDueRules } from './lib/budget-recurring';
-import { requestReminderPermission, syncBudgetReminders } from './lib/budget-reminders';
+import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
+import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
   goalIconKeys, pastelSwatches, suggestAccountAppearance } from './lib/budget-icons';
 import { iconCatalog } from './assets/lucide-icons';
@@ -617,6 +618,39 @@ function BudgetApp() {
     for (const id of shownDrafts.current) if (!current.has(id)) tngCapture?.clearCaptureNotification?.(id).catch(() => {});
     shownDrafts.current = current;
   }, [drafts]);
+
+  // Category budget alerts at 80% and over 100%, checked whenever records or limits change.
+  const checkingBudgets = useRef(Promise.resolve());
+  useEffect(() => {
+    if (storageStatus !== 'ready') return;
+    checkingBudgets.current = checkingBudgets.current.then(async () => {
+      const now = new Date();
+      const saved = JSON.parse(await AsyncStorage.getItem('budget-alerts') ?? 'null');
+      const { alerts, state } = checkBudgetAlerts({ transactions, limits: categoryBudgets[localDay(now).slice(0, 7)] ?? {},
+        categories: categories.expense, reimbursements, saved, now });
+      await AsyncStorage.setItem('budget-alerts', JSON.stringify(state));
+      for (const alert of alerts) {
+        await notifyBudget({ id: 'budget-alert-' + alert.category.id, ...budgetAlertMessage(alert, categoryLabel(alert.category)) });
+      }
+    }).catch(() => {});
+  }, [storageStatus, transactions, categoryBudgets, categories, reimbursements]);
+
+  useEffect(() => {
+    if (storageStatus === 'ready') scheduleMonthlyReview().catch(() => {});
+  }, [storageStatus]);
+
+  // Tapping a budget alert opens this month's budget; the monthly review notification opens the review.
+  const openRoute = useRef(null);
+  openRoute.current = route => {
+    if (savingTransaction.current) return;
+    if (route === 'budget') {
+      setCurrentMonth(new Date());
+      setCurrentPage('budget');
+    } else if (route === 'review-monthly') {
+      openReport('monthly');
+    }
+  };
+  useEffect(() => onNotificationRoute(route => openRoute.current?.(route)), []);
 
   const captureAction = async action => {
     try {
@@ -1469,7 +1503,8 @@ function BudgetApp() {
       onAutostart={tngCapture?.openAutostartSettings ? () => captureAction(() => tngCapture.openAutostartSettings()) : undefined}
       onNotifications={tngCapture?.openNotificationSettings ? () => captureAction(async () => {
         // Ask once in the app; if Android will not ask again, open this app's notification settings.
-        if (!await requestReminderPermission().catch(() => false)) await tngCapture.openNotificationSettings();
+        if (await requestReminderPermission().catch(() => false)) await scheduleMonthlyReview().catch(() => {});
+        else await tngCapture.openNotificationSettings();
       }) : undefined}
       helper={{ mode: aiMode, onMode: chooseAiMode, keySaved: aiKey.saved, keyEnding: aiKey.ending,
         onSaveKey: saveIlmuKey, onRemoveKey: removeIlmuKey,
@@ -1635,7 +1670,7 @@ function BudgetApp() {
 
         {/* --- Modals --- */}
         {helper && !importPageVisible && <FinanceHelper assets={assets} categories={categories} transactions={transactions}
-          monthlyBudgets={monthlyBudgets} defaultAccountId={defaultAccount?.id} categoryRules={categoryRules}
+          monthlyBudgets={monthlyBudgets} categoryBudgets={categoryBudgets} defaultAccountId={defaultAccount?.id} categoryRules={categoryRules}
           initialLanguage={helperSession.language} onLanguage={language => rememberHelper({ language })}
           initialReport={helper === 'compose' ? undefined : helper} onClose={() => setHelper(null)}
           onInterpret={(message, history) => interpretMessage(message, history, assets, categories)}
@@ -1883,6 +1918,10 @@ function BudgetApp() {
                 setCategoryBudgets(allocations);
                 setMonthlyBudgets(budgets);
                 setBudgetEditor(null);
+                // Budget alerts and the monthly review need notifications; ask when a budget is first set.
+                if (Object.keys(limits).length || budgets[monthKey] > 0) {
+                  requestReminderPermission().then(granted => granted && scheduleMonthlyReview()).catch(() => {});
+                }
               } finally {
                 savingTransaction.current = false;
               }
