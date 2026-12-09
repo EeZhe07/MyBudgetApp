@@ -40,9 +40,11 @@ class TngNotificationListener : NotificationListenerService() {
     try {
       if (!CaptureQueue.isEnabled(this, event.packageName)) return
       if (event.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-      val postedAt = activeTimes.getOrPut(event.key) {
-        event.notification.`when`.takeIf { it > 0 } ?: event.postTime
-      }
+      // Each alert carries its own time, even when the app reuses the slot of an earlier alert
+      // (Touch 'n Go posts every transfer as notification 1 or 2). Only an alert without one falls
+      // back to when its slot was first seen, so an update to that alert is not counted twice.
+      val postedAt = event.notification.`when`.takeIf { it > 0 }
+        ?: activeTimes.getOrPut(event.key) { event.postTime }
       CaptureQueue.markSeen(this, event.packageName, event.postTime)
       val extras = event.notification.extras
       CaptureQueue.ingest(
