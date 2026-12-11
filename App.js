@@ -14,13 +14,15 @@ import ImportTransactions from './screens/ImportTransactions';
 import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
 import * as SecureStore from 'expo-secure-store';
 import { draftsFromExtract, flagDuplicates, toReviewDrafts } from './lib/import-transactions';
+import { buildCaptureMemory, findLedgerDuplicate, suggestForDraft } from './lib/capture-memory';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
 import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, localDay, netExpense, reimbursementIssue,
   paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
 import { postDueRules } from './lib/budget-recurring';
-import { requestReminderPermission, syncBudgetReminders } from './lib/budget-reminders';
+import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
+import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
   goalIconKeys, pastelSwatches, suggestAccountAppearance } from './lib/budget-icons';
 import { iconCatalog } from './assets/lucide-icons';
@@ -122,7 +124,7 @@ function BudgetApp() {
   const lastUsedAssetId = useRef(null);
   const [draftId, setDraftId] = useState(null);
   const [captureStatus, setCaptureStatus] = useState(null);
-  const [aiCaptureError, setAiCaptureError] = useState(false);
+  const [aiCaptureError, setAiCaptureError] = useState(null);
   const [captureError, setCaptureError] = useState(false);
   const savingTransaction = useRef(false);
   const refreshingCapture = useRef(null);
@@ -396,9 +398,21 @@ function BudgetApp() {
     loadData();
   }, []);
 
+  // Runs `action` once no record is being saved; checks again every 300 ms for up to a minute.
+  const afterSaving = (action, tries = 200) => {
+    if (!savingTransaction.current) action();
+    else if (tries > 0) setTimeout(() => afterSaving(action, tries - 1), 300);
+  };
+
   useEffect(() => {
     const handleDeepLink = (event) => {
       const url = event.url || event;
+      // Tapping a captured-payment notification opens the Payment inbox; the app refreshes the
+      // capture queue whenever it comes to the front.
+      if (/^mybudgetapp(?:-test)?:\/\/capture(?:\/[0-9a-f]{64})?\/?$/.test(url)) {
+        afterSaving(() => setPaymentInboxVisible(true));
+        return;
+      }
       if (/^mybudgetapp(?:-test)?:\/\/add\/?(?:[?#].*)?$/.test(url) && !savingTransaction.current) {
         // Auto-open Add Transaction Modal
         clearEntryExtras();
@@ -563,7 +577,12 @@ function BudgetApp() {
           }
         };
         await importQueue();
-        setDrafts(await budgetStore.pendingDrafts());
+        const pending = await budgetStore.pendingDrafts();
+        setDrafts(pending);
+        // Nothing left to review: remove any captured-payment notification still showing.
+        if (!pending.length && !Object.keys(JSON.parse(await tngCapture.readQueue())).length) {
+          await tngCapture.clearCaptureNotifications?.();
+        }
         let status = await tngCapture.status();
         // Access is granted but Android is not delivering alerts: ask it to bind the listener again,
         // at most once a minute so a slow bind is not interrupted.
@@ -575,18 +594,26 @@ function BudgetApp() {
           status = await tngCapture.status();
         }
         setCaptureStatus(status);
-        setAiCaptureError(false);
+        setAiCaptureError(null);
         if (status.aiEnabled) {
           try {
             const notices = Object.values(JSON.parse(await tngCapture.aiPending()));
             for (const notice of notices) {
               const current = JSON.parse(await tngCapture.aiPending())[notice.id];
               if (current?.evidence !== notice.evidence) continue;
-              const result = await classifyNotice(notice.evidence);
+              let result;
+              try {
+                result = await classifyNotice(notice.evidence);
+              } catch (error) {
+                // ILMU answered but nothing usable came back for this alert: set it aside so it does not
+                // block the alerts behind it or spend the daily limit on every refresh.
+                if (!error?.unusable) throw error;
+                result = { type: 'unreadable' };
+              }
               await tngCapture.resolveAi(notice.id, notice.evidence, result.type, result.amountSen ?? 0);
               await importQueue();
             }
-          } catch { setAiCaptureError(true); }
+          } catch (error) { setAiCaptureError(error?.message || 'The AI could not be reached.'); }
           setDrafts(await budgetStore.pendingDrafts());
           setCaptureStatus(await tngCapture.status());
         }
@@ -599,6 +626,59 @@ function BudgetApp() {
     refresh.finally(() => { refreshingCapture.current = null; });
     return refresh;
   };
+
+  // A payment accepted, declined or linked no longer needs its notification.
+  const shownDrafts = useRef(new Set());
+  useEffect(() => {
+    const current = new Set(drafts.map(draft => draft.id));
+    for (const id of shownDrafts.current) if (!current.has(id)) tngCapture?.clearCaptureNotification?.(id).catch(() => {});
+    shownDrafts.current = current;
+  }, [drafts]);
+
+  // Category budget alerts at 80% and over 100%, checked whenever records or limits change.
+  const checkingBudgets = useRef(Promise.resolve());
+  useEffect(() => {
+    if (storageStatus !== 'ready') return;
+    checkingBudgets.current = checkingBudgets.current.then(async () => {
+      const now = new Date();
+      const saved = JSON.parse(await AsyncStorage.getItem('budget-alerts') ?? 'null');
+      const { alerts, state } = checkBudgetAlerts({ transactions, limits: categoryBudgets[localDay(now).slice(0, 7)] ?? {},
+        categories: categories.expense, reimbursements, saved, now });
+      for (const alert of alerts) {
+        const shown = await notifyBudget({ id: 'budget-alert-' + alert.category.id, ...budgetAlertMessage(alert, categoryLabel(alert.category)) })
+          .catch(() => false);
+        // Not shown (notifications off): keep the earlier level so the alert is tried again this month.
+        if (!shown) state.categories[alert.category.id].level = saved?.month === state.month ? saved.categories?.[alert.category.id]?.level ?? 0 : 0;
+      }
+      await AsyncStorage.setItem('budget-alerts', JSON.stringify(state));
+    }).catch(() => {});
+  }, [storageStatus, transactions, categoryBudgets, categories, reimbursements]);
+
+  // Also on every return to the app, so turning notifications on in Android settings takes effect.
+  useEffect(() => {
+    if (storageStatus !== 'ready') return undefined;
+    scheduleMonthlyReview().catch(() => {});
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') scheduleMonthlyReview().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, [storageStatus]);
+
+  // Tapping a budget alert opens this month's budget; the monthly review notification opens the review.
+  const openRoute = useRef(null);
+  openRoute.current = route => {
+    if (savingTransaction.current) {
+      afterSaving(() => openRoute.current?.(route));
+      return;
+    }
+    if (route === 'budget') {
+      setCurrentMonth(new Date());
+      setCurrentPage('budget');
+    } else if (route === 'review-monthly') {
+      openReport('monthly');
+    }
+  };
+  useEffect(() => onNotificationRoute(route => openRoute.current?.(route)), []);
 
   const captureAction = async action => {
     try {
@@ -643,6 +723,16 @@ function BudgetApp() {
   const wallets = assets.filter(asset => !asset.archived && isTngAccount(asset.name));
   const draftAccount = wallets.length === 1 ? wallets[0] : null;
   const draftCategory = categories.expense.find(item => item.id === 'other');
+  const captureMemory = useMemo(() => buildCaptureMemory(transactions), [transactions]);
+  // Category and account to pre-fill for a captured payment: what you chose for this merchant and
+  // payment app before, falling back to your only TNG wallet and "Other" for TNG payments.
+  const draftSuggestion = draft => {
+    const remembered = suggestForDraft(draft, captureMemory, { assets, categories });
+    const account = remembered.account ?? (draft.source === 'tng' ? draftAccount : null);
+    const category = remembered.category ?? (draft.source === 'tng' && draft.type === 'expense' ? draftCategory ?? null : null);
+    return { ...remembered, account, category, categoryName: category ? categoryLabel(category) : null };
+  };
+  const draftDuplicate = draft => findLedgerDuplicate(draft, transactions, draftSuggestion(draft).account?.id ?? null);
   const draftFields = draft => {
     const date = new Date(draft.postedAt);
     return {
@@ -669,8 +759,9 @@ function BudgetApp() {
     setNote(fields.note);
     setTransactionDate(fields.transactionDate);
     setTransactionTime(fields.transactionTime);
-    setSelectedCategory(categories[nextType]?.find(category => category.id === 'other') ?? null);
-    setSelectedAssetId(!incoming && draft.source === 'tng' ? draftAccount?.id ?? null : null);
+    const suggestion = draftSuggestion(draft);
+    setSelectedCategory(suggestion.category ?? categories[nextType]?.find(category => category.id === 'other') ?? null);
+    setSelectedAssetId(!incoming ? suggestion.account?.id ?? null : null);
     setModalVisible(true);
   };
 
@@ -724,7 +815,9 @@ function BudgetApp() {
   const resolveDraft = async (draft, accept) => {
     if (resolvingDraft.current || savingTransaction.current) return;
     const fields = draftFields(draft);
-    if (accept && (draft.type !== 'expense' || draft.source !== 'tng' || !draftAccount || !draftCategory || !fields.amount || !fields.transactionDate)) {
+    const suggestion = draftSuggestion(draft);
+    if (accept && (!['expense', 'income'].includes(draft.type) || !suggestion.account || !suggestion.category ||
+        !fields.amount || !fields.transactionDate)) {
       reviewDraft(draft);
       return;
     }
@@ -733,8 +826,8 @@ function BudgetApp() {
     try {
       if (accept) {
         await handleSaveTransaction(true, {
-          ...fields, draftId: draft.id, selectedAssetId: draftAccount.id, selectedCategory: draftCategory,
-          type: 'expense', editingId: null, fundingGoalId: null, toAssetId: null,
+          ...fields, draftId: draft.id, selectedAssetId: suggestion.account.id, selectedCategory: suggestion.category,
+          type: draft.type, editingId: null, fundingGoalId: null, toAssetId: null,
           capturedAt: draft.postedAt,
           reimbursable: false, reimbursementFor: null, ruleDraft: null,
         });
@@ -746,6 +839,29 @@ function BudgetApp() {
       showAlert('Could not update payment', error.message);
     } finally {
       resolvingDraft.current = false;
+      setDraftBusy(null);
+    }
+  };
+
+  const linkDuplicate = async (draft, entry) => {
+    if (resolvingDraft.current || savingTransaction.current) return;
+    resolvingDraft.current = true;
+    savingTransaction.current = true;
+    setDraftBusy(draft.id);
+    try {
+      const linked = await budgetStore.linkDraftToTransaction(draft.id, entry.id);
+      if (linked) {
+        setTransactions(current => current.map(item => item.id === linked.id ? linked : item));
+        setDrafts(current => current.filter(item => item.id !== draft.id));
+      } else {
+        setDrafts(await budgetStore.pendingDrafts());
+        showAlert('Payment changed', 'Review the current alerts in your inbox.');
+      }
+    } catch (error) {
+      showAlert('Could not link payment', error.message);
+    } finally {
+      resolvingDraft.current = false;
+      savingTransaction.current = false;
       setDraftBusy(null);
     }
   };
@@ -1413,6 +1529,11 @@ function BudgetApp() {
       onBatterySettings={tngCapture?.openBatterySettings ? () => captureAction(() => tngCapture.openBatterySettings()) : undefined}
       onAppInfo={tngCapture?.openAppInfo ? () => captureAction(() => tngCapture.openAppInfo()) : undefined}
       onAutostart={tngCapture?.openAutostartSettings ? () => captureAction(() => tngCapture.openAutostartSettings()) : undefined}
+      onNotifications={tngCapture?.openNotificationSettings ? () => captureAction(async () => {
+        // Ask once in the app; if Android will not ask again, open this app's notification settings.
+        if (await requestReminderPermission().catch(() => false)) await scheduleMonthlyReview().catch(() => {});
+        else await tngCapture.openNotificationSettings();
+      }) : undefined}
       helper={{ mode: aiMode, onMode: chooseAiMode, keySaved: aiKey.saved, keyEnding: aiKey.ending,
         onSaveKey: saveIlmuKey, onRemoveKey: removeIlmuKey,
         address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
@@ -1577,7 +1698,7 @@ function BudgetApp() {
 
         {/* --- Modals --- */}
         {helper && !importPageVisible && <FinanceHelper assets={assets} categories={categories} transactions={transactions}
-          monthlyBudgets={monthlyBudgets} defaultAccountId={defaultAccount?.id} categoryRules={categoryRules}
+          monthlyBudgets={monthlyBudgets} categoryBudgets={categoryBudgets} defaultAccountId={defaultAccount?.id} categoryRules={categoryRules}
           initialLanguage={helperSession.language} onLanguage={language => rememberHelper({ language })}
           initialReport={helper === 'compose' ? undefined : helper} onClose={() => setHelper(null)}
           onInterpret={(message, history) => interpretMessage(message, history, assets, categories)}
@@ -1740,9 +1861,8 @@ function BudgetApp() {
         )}
 
         {paymentInboxVisible && (
-          <PaymentInbox drafts={drafts} busy={draftBusy} account={draftAccount?.name}
-            matches={transferMatches} onMatch={reviewTransferMatch}
-            category={draftCategory ? categoryLabel(draftCategory) : null}
+          <PaymentInbox drafts={drafts} busy={draftBusy} suggest={draftSuggestion} duplicateOf={draftDuplicate}
+            onSame={linkDuplicate} matches={transferMatches} onMatch={reviewTransferMatch}
             onReview={reviewDraft} onDecline={draft => resolveDraft(draft, false)} onAccept={draft => resolveDraft(draft, true)}
             onClose={() => { if (!resolvingDraft.current) setPaymentInboxVisible(false); }} />
         )}
@@ -1826,6 +1946,10 @@ function BudgetApp() {
                 setCategoryBudgets(allocations);
                 setMonthlyBudgets(budgets);
                 setBudgetEditor(null);
+                // Budget alerts and the monthly review need notifications; ask when a budget is first set.
+                if (Object.keys(limits).length || budgets[monthKey] > 0) {
+                  requestReminderPermission().then(granted => granted && scheduleMonthlyReview()).catch(() => {});
+                }
               } finally {
                 savingTransaction.current = false;
               }
