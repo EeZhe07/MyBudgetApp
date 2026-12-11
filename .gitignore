@@ -30,6 +30,12 @@ yarn-error.*
 .DS_Store
 *.pem
 
+# IDE settings (Android Studio / IntelliJ)
+.idea/
+
+# Local planning notes and AI agent briefs, kept out of the published repo
+/notes/
+
 # local env files
 .env
 .env.*

@@ -2,6 +2,8 @@
 
 <p align="center"><a href="https://github.com/EeZhe07/MyBudgetApp/releases/download/v1.0.0-preview.1/MyBudgetApp.apk"><strong>Download MyBudgetApp for Android ↓</strong></a> &nbsp; · &nbsp; <a href="https://github.com/EeZhe07/MyBudgetApp/releases/tag/v1.0.0-preview.1">Preview release notes</a></p>
 
+<p align="center"><a href="https://github.com/EeZhe07/MyBudgetApp/actions/workflows/tests.yml"><img src="https://github.com/EeZhe07/MyBudgetApp/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a></p>
+
 Your cash, bank accounts and e-wallets sit side by side in one Android app. Open it at breakfast to jot down RM5. Come back on Monday to see how much you spent eating out and which payments explain the change.
 
 **Let payment notifications do the typing.** MyBudgetApp turns supported Android payment alerts into drafts in your payment inbox. Check the amount, choose the account and category, then record the payment with a tap.
@@ -50,7 +52,39 @@ Existing installations can migrate older on-device AsyncStorage records on first
 
 The ledger and its SQLite database live on your phone. Manual recording, simple meal and coffee shorthand, spending calculations, and the built-in review shortcuts work offline.
 
-Free-form messages in English, Malay, Chinese or a mix use **ILMU GLM‑5.3‑Flash** through a backend on your computer. It sends the message, any clarification turns, the date, and account and category names and IDs. Your balances and transaction history stay on the phone. The backend keeps the API key outside the APK.
+Free-form messages in English, Malay, Chinese or a mix use **ILMU GLM‑5.3‑Flash**. Choose how the app reaches it in **Settings → AI helper**:
+
+- **Direct.** Paste your own ILMU API key. The app keeps it in Android secure storage and calls ILMU itself, up to 200 AI requests a day. Nothing needs to run on your computer.
+- **USB helper.** A small Node.js backend on your computer holds the key, so it never reaches the phone. The app can also use a helper at another HTTPS address.
+
+Either way, a request sends the message, any clarification turns, the date, and account and category names and IDs. Your balances and transaction history stay on the phone. Direct mode is in the latest source; the preview APK above predates it and supports the USB helper only.
+
+## How it's built
+
+```mermaid
+flowchart LR
+  subgraph Phone["Android phone"]
+    UI["React Native UI<br/>(Expo SDK 54)"] --> Ledger["Ledger logic<br/>lib/budget-store.js"]
+    Ledger --> DB[("SQLite<br/>mybudget.db")]
+    Alerts["Payment notifications"] --> Listener["Kotlin listener<br/>modules/tng-capture"]
+    Listener --> Inbox["Payment inbox drafts"]
+    Inbox --> UI
+    DB --> Widget["Home-screen widgets"]
+  end
+  UI -- "Direct mode" --> ILMU["ILMU API"]
+  UI -- "USB helper mode" --> Helper["Node.js helper<br/>backend/server.mjs"]
+  Helper --> ILMU
+```
+
+| Part | What it does |
+| --- | --- |
+| `App.js`, `screens/` | React Native screens for the ledger, entry keypad, insights, assets and settings. |
+| `lib/budget-store.js`, `lib/budget-db.js` | Balance, transfer and budget rules on top of an on-device SQLite database, including migration from older AsyncStorage records. |
+| `modules/tng-capture/` | A native Expo module in Kotlin. An Android `NotificationListenerService` matches supported payment alerts and queues them as drafts until you accept, edit or decline them. |
+| `lib/import-transactions.js` | Reads bank-statement spreadsheets and AI-extracted receipt or statement images into reviewable drafts, flagging duplicates. |
+| `lib/ai-core.js`, `lib/ilmu-client.js`, `backend/server.mjs` | The AI helper in Direct or USB helper mode. Requests are validated before they reach ILMU, and Direct mode has a daily request cap. |
+| `widgets/` | Android home-screen widgets for the budget overview and quick entry. |
+| `test/` | Node.js tests (`node:test` with `node:sqlite`) for the ledger, import, backup and AI request logic. GitHub Actions runs them on every push to `main` and every pull request. |
 
 ## Run it on Android
 
