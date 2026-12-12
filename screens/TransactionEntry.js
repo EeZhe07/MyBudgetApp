@@ -12,6 +12,11 @@ const receivedMoneySources = [
   ['income', 'Someone paid me'],
   ['repayment', 'Repayment'],
 ];
+const sentMoneyUses = [
+  ['transfer', 'My other account'],
+  ['expense', 'Paid someone'],
+  ['split', 'Lent or split bill'],
+];
 const keys = [
   ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '/', 'Divide'],
   ['4', '4'], ['5', '5'], ['6', '6'], ['×', '*', 'Multiply'],
@@ -47,14 +52,17 @@ export default function TransactionEntry({
   amount, setAmount, note, setNote, type, onType, assets, selectedAssetId, onAsset, toAssetId, onDestination,
   categories, category, onCategory, onNewCategory, date, time, onDate, onTime,
   editing, draft, draftType, goalDeposit, goalName, split, onSplit, linkedExpense, onLinkExpense,
-  receivedMoneySource, onReceivedMoneySource, pairedTransfer, matchIssue,
+  receivedMoneySource, onReceivedMoneySource, sentMoneyUse, onSentMoneyUse, pairedTransfer, matchIssue,
   schedule, onScheduleChange, onAddAccount, onAddDestinationAccount, onSave, onClose,
 }) {
   const { width, fontScale } = useWindowDimensions();
   const [detailsOpen, setDetailsOpen] = useState(Boolean(draft && (!date || !time)));
 
   const incomingReceipt = !pairedTransfer && draftType === 'incoming_transfer';
-  const awaitingSource = incomingReceipt && receivedMoneySource == null;
+  const outgoingAlert = Boolean(draft) && !pairedTransfer && draftType === 'transfer' && !schedule;
+  const awaitingUse = outgoingAlert && sentMoneyUse == null;
+  const activeUse = sentMoneyUse === 'expense' && split ? 'split' : sentMoneyUse;
+  const awaitingSource = (incomingReceipt && receivedMoneySource == null) || awaitingUse;
   const repayment = incomingReceipt && receivedMoneySource === 'repayment';
   const incomingTransfer = incomingReceipt && receivedMoneySource === 'transfer';
   const distinctAccounts = incomingTransfer || pairedTransfer;
@@ -69,6 +77,7 @@ export default function TransactionEntry({
     (!draft || ((type === 'transfer' || (repayment ? linkedExpense : categoryId != null)) && date && time)) &&
     (type !== 'transfer' || goalDeposit || (assets.some(asset => asset.id === toAssetId) && toAssetId !== selectedAssetId));
   const saveText = schedule ? 'Save schedule'
+    : awaitingUse ? 'Confirm payment'
     : awaitingSource ? 'Confirm receipt'
     : repayment ? 'Confirm repayment'
     : draft ? 'Confirm ' + type : goalDeposit && !editing ? 'Add money' : 'Save';
@@ -136,7 +145,23 @@ export default function TransactionEntry({
             </View>
           </View>
         )}
-        {!pairedTransfer && (!draft || draft === paymentSources.bsn) && !goalDeposit && (
+        {outgoingAlert && (
+          <View style={styles.field}>
+            <Text style={[styles.label, awaitingUse && styles.action]}>Where did the money go?</Text>
+            <View style={styles.choices}>
+              {sentMoneyUses.map(([use, label]) => {
+                const active = use === activeUse;
+                return (
+                  <TouchableOpacity key={use} accessibilityRole="button" accessibilityState={{ selected: active }}
+                    style={[styles.choice, active && styles.accountActive]} onPress={() => onSentMoneyUse(use)}>
+                    <Text style={[styles.accountText, active && styles.action]}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
+        {!pairedTransfer && !outgoingAlert && (!draft || draft === paymentSources.bsn) && !goalDeposit && (
           <View style={styles.types}>
             {types.filter(([id]) => !draft || id !== (draftType === 'income' ? 'expense' : 'income')).map(([id, text]) => (
               <TouchableOpacity key={id} accessibilityRole="button" accessibilityState={{ selected: id === type }}
@@ -272,7 +297,7 @@ function ScheduleOptions({ label, value, options, onSelect }) {
 function draftRoute(draft, suggestion) {
   const account = suggestion.account?.name;
   if (draft.type === 'incoming_transfer') return ['Choose where this money came from', account ? 'To ' + account : 'Choose receiving account'];
-  if (draft.type === 'transfer') return [account ?? 'Choose an account', 'Choose destination'];
+  if (draft.type === 'transfer') return [account ?? 'Choose an account', 'Choose where the money went'];
   return [account ?? (draft.type === 'income' ? 'Choose receiving account' : 'Choose an account'),
     suggestion.categoryName ?? 'Choose a category'];
 }

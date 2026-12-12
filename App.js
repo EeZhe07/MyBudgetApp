@@ -118,6 +118,7 @@ function BudgetApp() {
   const [transferMatches, setTransferMatches] = useState([]);
   const [pairedTransfer, setPairedTransfer] = useState(null);
   const [receivedMoneySource, setReceivedMoneySource] = useState(null);
+  const [sentMoneyUse, setSentMoneyUse] = useState(null);
   const [draftBusy, setDraftBusy] = useState(null);
   const resolvingDraft = useRef(false);
   const [paymentInboxVisible, setPaymentInboxVisible] = useState(false);
@@ -333,6 +334,7 @@ function BudgetApp() {
   const clearEntryExtras = () => {
     setPairedTransfer(null);
     setReceivedMoneySource(null);
+    setSentMoneyUse(null);
     setRuleDraft(null);
     setReimbursable(false);
     setReimbursementFor(null);
@@ -776,6 +778,23 @@ function BudgetApp() {
     setSelectedCategory(categories.income.find(item => item.id === 'other') ?? null);
   };
 
+  // A transfer alert can be a move between your own accounts, a payment to someone
+  // (QR pay, a friend), or money you paid for others and expect back.
+  const chooseSentMoneyUse = use => {
+    if (!activePaymentDraft) return;
+    const walletId = selectedAssetId ?? (activePaymentDraft.source === 'tng' ? draftAccount?.id : null) ?? null;
+    const transfer = use === 'transfer';
+    setSentMoneyUse(transfer ? 'transfer' : 'expense');
+    setReimbursable(use === 'split');
+    setType(transfer ? 'transfer' : 'expense');
+    setSelectedAssetId(walletId);
+    setToAssetId(null);
+    if (!transfer && sentMoneyUse !== 'expense') {
+      setSelectedCategory(draftSuggestion({ ...activePaymentDraft, type: 'expense' }).category ??
+        categories.expense.find(item => item.id === 'other') ?? null);
+    }
+  };
+
   const pairedFields = pairedTransfer && draftFields(pairedTransfer.outgoing);
   const matchIssue = pairedTransfer && (calculateAmount(amount) !== pairedTransfer.outgoing.amountSen / 100 ||
     transactionDate !== pairedFields.transactionDate || transactionTime !== pairedFields.transactionTime)
@@ -1202,6 +1221,10 @@ function BudgetApp() {
     if (incomingReceipt && (!receivedMoneySource ||
         (receivedMoneySource === 'repayment' && reimbursementFor == null))) {
       showAlert('Review received money', receivedMoneySource ? 'Choose the expense being repaid.' : 'Choose where the money came from.');
+      return;
+    }
+    if (!quickPayment && !pair && activePaymentDraft?.type === 'transfer' && !sentMoneyUse) {
+      showAlert('Review sent money', 'Choose where the money went.');
       return;
     }
     if (pair && (type !== 'transfer' || matchIssue)) {
@@ -1885,6 +1908,7 @@ function BudgetApp() {
             editing={editingId != null} draft={draftId != null ? paymentSources[activePaymentDraft?.source ?? 'tng'] : null}
             draftType={activePaymentDraft?.type}
             receivedMoneySource={receivedMoneySource} onReceivedMoneySource={chooseReceivedMoneySource}
+            sentMoneyUse={sentMoneyUse} onSentMoneyUse={chooseSentMoneyUse}
             pairedTransfer={Boolean(pairedTransfer)} matchIssue={matchIssue}
             goalDeposit={editingGoalDeposit} goalName={goals.find(goal => goal.id === (fundingGoalId ?? editedEntry?.goalId))?.title}
             split={reimbursable} onSplit={setReimbursable}
