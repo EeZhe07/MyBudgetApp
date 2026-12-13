@@ -120,6 +120,16 @@ class TngParserCheck {
         check(TngAlertParser.INSTANCE.parseNotice("Payment successful",
                 "You have successfully paid RM 12.34 to DEMO-CAFE.", "ifast", false) == null,
                 "iFAST doesn't fall through to generic payment matching");
+        String hlbBody = "HLB: You have received a transfer of RM0.01 into your bank account ending 1234 @09/12/2026 16:46:12";
+        CapturedPayment hlb = TngAlertParser.INSTANCE.parseNotice("Transaction Notice", hlbBody, "hlb", false);
+        check(hlb != null && hlb.getAmountSen() == 1 && "income".equals(hlb.getType()) && hlb.getMerchant() == null,
+                "HLB Connect money received");
+        check(TngAlertParser.INSTANCE.parseNotice("Transaction Notice",
+                hlbBody.replace("RM0.01", "RM1,250.00"), "hlb", false).getAmountSen() == 125000, "HLB amount with thousands");
+        check(TngAlertParser.INSTANCE.parseNotice("Transaction Notice", hlbBody, "bsn", false) == null,
+                "HLB wording only counts for HLB Connect");
+        check(TngAlertParser.INSTANCE.parseNotice("Transaction pending", hlbBody, "hlb", false) == null,
+                "Ignore unfinished HLB transfers");
         System.out.println("TNG parser checks passed");
     }
 

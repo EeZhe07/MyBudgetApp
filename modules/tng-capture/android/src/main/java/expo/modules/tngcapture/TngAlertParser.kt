@@ -30,6 +30,11 @@ internal object TngAlertParser {
     """You['’]ve just received RM\s*$amount in your account ending [*xX•]*\d{2,6}\.?(?: *REF:.*)?""",
     RegexOption.IGNORE_CASE
   )
+  // HLB Connect: "HLB: You have received a transfer of RM0.01 into your bank account ending 1234 @09/12/2026 16:46:12"
+  private val hlbReceived = Regex(
+    """(?:HLB:\s*)?You have received a transfer of RM\s*$amount into your (?:bank )?account ending [*xX•]*\d{2,6}(?:\s*@\s*\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?)?\.?""",
+    RegexOption.IGNORE_CASE
+  )
   private val unsafeTitle = Regex("""\b(?:approve|approval|pending|failed|declined|cancelled|otp|tac|reversed|refund)\b""", RegexOption.IGNORE_CASE)
   private val ringgit = Regex("""\bRM\s*[0-9]""", RegexOption.IGNORE_CASE)
   private val paymentWords = Regex("""\b(?:transfers?|transferred|duitnow|payments?|paid|transaction|debited|credited|received|pindahan|pindah|bayaran|dibayar|transaksi|diterima)\b""", RegexOption.IGNORE_CASE)
@@ -77,6 +82,9 @@ internal object TngAlertParser {
     if (source == "bsn" && title.equals("DuitNow Fund Received", ignoreCase = true)) {
       val match = bsnReceived.matchEntire(body) ?: return null
       return payment(match.groupValues[1], null, "income")
+    }
+    if (source == "hlb") {
+      hlbReceived.matchEntire(body)?.let { return payment(it.groupValues[1], null, "income") }
     }
     if (source == "bsn" && bsnTitle.matches(title)) {
       if (title.contains("QR", ignoreCase = true)) {

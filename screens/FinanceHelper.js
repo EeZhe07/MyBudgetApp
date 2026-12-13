@@ -9,8 +9,10 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Text, TextInput } from './PocketText';
 import { money, PocketIcon, pocket, TextAction } from './budgetUi';
 import { helperText, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper';
-import { draftsFromExtract, flagDuplicates, toReviewDrafts } from '../lib/import-transactions';
+import { withHelperWriteLock } from '../lib/helper-write';
+import { draftsFromExtract, toReviewDrafts } from '../lib/import-transactions';
 import ImportReview from './ImportReview';
+import { isExcelStatement } from '../lib/statement-files';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { aiImageSize } from '../lib/ai-image';
 
@@ -32,6 +34,7 @@ function actionLabel(language, key) {
     input: ['Message', 'Mesej', '消息'], thinking: ['Working…', 'Memproses…', '处理中…'],
     attach: ['Attach a receipt, screenshot or CSV', 'Lampirkan resit, tangkapan skrin atau CSV', '附加收据、截图或 CSV'],
     attached: ['Attachment', 'Lampiran', '附件'], removeAttachment: ['Remove attachment', 'Buang lampiran', '移除附件'],
+    budgets: ['Category budgets', 'Bajet kategori', '分类预算'],
   };
   return helperText(language, ...labels[key]);
 }
@@ -85,6 +88,16 @@ function Report({ report, language, onEdit, disabled }) {
       <Text accessibilityRole="header" style={styles.heading}>{report.title}</Text>
       <Text style={styles.paragraph}>{report.summary}</Text>
       {Boolean(report.suggestion) && <View style={styles.tip}><Text style={styles.paragraph}>{report.suggestion}</Text></View>}
+      {report.budgets?.length > 0 && <View style={styles.budgets}>
+        <Text style={styles.meta}>{actionLabel(language, 'budgets')}</Text>
+        {report.budgets.map(item => (
+          <View key={item.id} style={styles.budgetRow}
+            accessibilityLabel={`${item.name}: ${money(item.spent)} of ${money(item.limit)}`}>
+            <Text style={[styles.paragraph, styles.budgetName]} numberOfLines={1}>{item.name}</Text>
+            <Text style={[styles.paragraph, item.left < 0 && styles.over]}>{money(item.spent)} / {money(item.limit)}</Text>
+          </View>
+        ))}
+      </View>}
       {report.records.length > 0 &&
         <TextAction label={actionLabel(language, expanded ? 'hide' : 'records') + ' (' + report.records.length + ')'}
           onPress={() => setExpanded(!expanded)} />}
@@ -256,10 +269,10 @@ export default function FinanceHelper(props) {
       });
       if (!file.canceled && file.assets?.length) {
         const asset = file.assets[0];
-        if (/\.xlsx?$/i.test(asset.name) || /excel|spreadsheet|officedocument/i.test(asset.mimeType ?? '')) {
-          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri });
+        if (isExcelStatement(asset)) {
+          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri, mimeType: asset.mimeType, size: asset.size });
         } else {
-          setAttachment({ kind: /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '') ? 'xml' : 'csv', name: asset.name, uri: asset.uri, mimeType: asset.mimeType });
+          setAttachment({ kind: /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '') ? 'xml' : 'csv', name: asset.name, uri: asset.uri, mimeType: asset.mimeType, size: asset.size });
         }
       }
     } catch (problem) { setError(problem instanceof Error ? problem.message : tr('Could not attach that file.', 'Tidak dapat melampirkan fail ini.', '无法附加该文件。')); } };
@@ -293,12 +306,12 @@ export default function FinanceHelper(props) {
             'Tiada transaksi boleh digunakan dalam imej ini.', '该图片中没有可用的交易。') });
           return;
         }
-        setReview({ rows: flagDuplicates(drafts, latest.current.transactions),
+        setReview({ rows: drafts,
           title: tr('Review attachment', 'Semak lampiran', '确认附件'), sourceLabel: result.omittedCount
             ? `${trimmed.name} · ${result.omittedCount} rows omitted; check the original file` : trimmed.name });
       } else {
         if (!active.current) return;
-        latest.current.onImportFile?.({ name: trimmed.name, uri: trimmed.uri, mimeType: trimmed.mimeType, message });
+        latest.current.onImportFile?.({ name: trimmed.name, uri: trimmed.uri, mimeType: trimmed.mimeType, size: trimmed.size, message });
       }
       setAttachment(null);
       setInput('');
@@ -306,8 +319,7 @@ export default function FinanceHelper(props) {
   }
 
   function saveReviewBatch(entries) {
-    writing.current = true;
-    return latest.current.onSaveImport(entries);
+    return withHelperWriteLock(writing, () => latest.current.onSaveImport(entries));
   }
   function choose(id) {
     run(() => {
@@ -440,7 +452,7 @@ export default function FinanceHelper(props) {
         </View>
       </View>
       {review && <ImportReview visible title={review.title} sourceLabel={review.sourceLabel}
-        rows={review.rows} assets={props.assets} categories={props.categories}
+        rows={review.rows} assets={props.assets} categories={props.categories} transactions={props.transactions}
         defaultAccountId={props.defaultAccountId}
         onImport={async entries => { const saved = await saveReviewBatch(entries); setReview(null); return saved; }}
         onClose={() => { setReview(null); history.current = []; }} />}
@@ -468,6 +480,10 @@ const styles = StyleSheet.create({
   meta: { color: pocket.muted, fontSize: 13 }, line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   entry: { minHeight: 46, borderTopWidth: 1, borderTopColor: pocket.line, paddingTop: 7, flexDirection: 'row', alignItems: 'center', gap: 6 },
   tip: { backgroundColor: pocket.mint, padding: 10, borderRadius: 10 },
+  budgets: { gap: 4, paddingTop: 4 },
+  budgetRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  budgetName: { flex: 1 },
+  over: { color: pocket.danger, fontWeight: '700' },
   error: { color: pocket.danger, paddingVertical: 6 }, composer: { flexDirection: 'row', gap: 8, paddingVertical: 8 },
   input: { color: pocket.ink, backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 15,
     flex: 1, paddingHorizontal: 13, paddingTop: 13, minHeight: 76, maxHeight: 120, fontSize: 16 }, send: { backgroundColor: pocket.action,

@@ -46,7 +46,18 @@ Capture runs on your device and works without an ILMU key. Supported apps includ
 | Take your data with you | **Settings → Backups and exports** for a JSON backup, restore or CSV export. |
 | Enter a purchase from the launcher | The Android quick-entry widget or an app shortcut. |
 
-Existing installations can migrate older on-device AsyncStorage records on first launch. If your records are only in Supabase, download them with the old installation before switching. Restore a version 1, 2 or 3 JSON backup from Settings.
+Existing installations migrate older AsyncStorage and SQLite records on first launch. If your records are only in Supabase, download them with the old installation before switching. Settings accepts versions 1–4 of the JSON backup and exports version 4. Keep exported files private because they contain readable financial records.
+
+### How balances and imports work
+
+- Home, Assets, Insights, the widget and spending reviews count activity through today. Future entries stay available in **Records**. A repayment reduces the original purchase's spending as soon as its date arrives. Cash flow shows the money on the date it moved.
+- For a transfer, the helper asks for any missing source or destination. The default account still applies to income and expenses.
+- **Settings → Import transactions** accepts CSV, XML and Excel files up to 20 MB and 60 transaction rows per batch. Check the credit and debit columns, review any direction warnings and switch on excluded duplicates only if they are separate payments.
+- Before replacing an existing ledger from a file, the app saves one recovery copy in its local database. **Settings → Backups and exports → Undo last restore** returns to that ledger and its pending payment reviews. Undo discards subsequent changes and consumes the copy. Export a backup first to preserve those changes.
+
+### SQLite migration
+
+Accounts, transactions, goals and recurring rules are stored as individual rows. Each row preserves the original record and has an integer amount in sen. Account and date indexes support transaction queries. Categories and budget settings remain in the budget table. Writes check the displayed ledger revision, and transaction deletion rechecks the selected record against current data. Existing JSON exports remain portable. Export a backup before updating if you may need to return to an earlier app build, which cannot read the new database layout.
 
 ## What works offline?
 

@@ -2,6 +2,7 @@ package expo.modules.tngcapture
 
 import android.content.Context
 import android.util.AtomicFile
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
@@ -86,14 +87,43 @@ internal object CaptureQueue {
     val pending = state.optJSONObject("aiPending") ?: return
     val notice = pending.optJSONObject(id) ?: return
     if (notice.optString("evidence") != evidence) return
+    var announce = false
     if (type in setOf("expense", "income", "transfer", "incoming_transfer") && amountSen in 1..999999999) {
       val drafts = state.optJSONObject("drafts") ?: JSONObject()
-      if (!drafts.has(id)) drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
-        .put("postedAt", notice.getLong("postedAt")).put("type", type).put("amountSen", amountSen))
+      if (!drafts.has(id)) {
+        drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
+          .put("postedAt", notice.getLong("postedAt")).put("type", type).put("amountSen", amountSen))
+        announce = !notified(state, id)
+      }
       state.put("drafts", drafts)
     }
     pending.remove(id)
+    // The AI has dealt with the alert, so it no longer shows as unmatched. One it could not read
+    // ("unreadable") stays, so the payment can still be recorded by hand.
+    val source = notice.getString("source")
+    val unmatched = state.optJSONObject("unmatchedPayments")
+    if (type != "unreadable" && unmatched?.optJSONObject(source)?.optString("id") == id) unmatched.remove(source)
     writeFile(context, state)
+    if (announce) postAndRemember(context, id, source, type, amountSen.toLong(), null)
+  }
+
+  // Remembers the last 300 payments already announced, so an alert seen again is not announced twice.
+  // A payment is recorded only once its notification is up, so one that could not be shown
+  // (notifications off) is announced when the alert is seen again.
+  private fun notified(state: JSONObject, id: String): Boolean {
+    val notified = state.optJSONArray("notified") ?: return false
+    for (index in 0 until notified.length()) if (notified.optString(index) == id) return true
+    return false
+  }
+
+  private fun postAndRemember(context: Context, id: String, source: String, type: String, amountSen: Long, merchant: String?) {
+    if (!CaptureNotifier.post(context, id, source, type, amountSen, merchant)) return
+    val state = readFile(context)
+    if (notified(state, id)) return
+    val list = state.optJSONArray("notified") ?: JSONArray()
+    list.put(id)
+    while (list.length() > 300) list.remove(0)
+    writeFile(context, state.put("notified", list))
   }
 
   @Synchronized
@@ -149,7 +179,9 @@ internal object CaptureQueue {
       .put("type", payment.type)
       .put("source", provider)
       .put("postedAt", time))
+    val announce = !notified(state, id)
     writeFile(context, state.put("drafts", drafts))
+    if (announce) postAndRemember(context, id, provider, payment.type, payment.amountSen, payment.merchant)
   }
 
   private fun draftId(eventKey: String) = MessageDigest.getInstance("SHA-256").digest(eventKey.toByteArray())

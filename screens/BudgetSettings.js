@@ -102,8 +102,8 @@ export function captureHealth(capture, enabledCount) {
 
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
-  onReconnect, onBatterySettings, onAppInfo, onAutostart, helper,
-  onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
+  onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
+  onInbox, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
@@ -144,6 +144,12 @@ export default function BudgetSettings({
                   <>
                     <Text style={styles.body}>On Xiaomi, Redmi and POCO phones, turn on Autostart for MyBudgetApp. Without it, alerts stop reaching the app once it is closed.</Text>
                     {onAutostart && <TextAction label="Autostart settings" onPress={onAutostart} />}
+                  </>
+                )}
+                {capture.granted && capture.notificationsEnabled === false && onNotifications && (
+                  <>
+                    <Text style={styles.body}>Turn on notifications to get a tap-to-review alert for each payment the app captures.</Text>
+                    <TextAction label="Turn on notifications" onPress={onNotifications} />
                   </>
                 )}
                 {capture.granted && capture.batteryUnrestricted === false && (
@@ -193,7 +199,7 @@ export default function BudgetSettings({
                 {capture.aiEnabled && (aiCaptureError || capture.aiQueued > 0) && (
                   <View style={styles.notice}>
                     <Text style={[styles.body, styles.warn]}>
-                      {aiCaptureError ? 'AI helper offline' : 'Waiting for the AI helper'}
+                      {aiCaptureError || 'Waiting for the AI'}
                       {capture.aiQueued > 0 ? ' · ' + capture.aiQueued + (capture.aiQueued === 1 ? ' alert' : ' alerts') + ' queued' : ''}
                     </Text>
                     <TextAction label="Retry queued alerts" icon="refresh" onPress={onRefresh} />
@@ -227,11 +233,14 @@ export default function BudgetSettings({
         <View style={[pocketLayout.card, styles.list]}>
           <ActionRow icon="download" label="Export backup" description="Save accounts, transactions and goals" onPress={onBackup} />
           <ActionRow icon="upload" label="Restore backup" description="Load a previously saved backup" onPress={onRestore} divided />
+          {recoveryDate && <ActionRow icon="back" label="Undo last restore"
+            description={'Recover the ledger saved on ' + new Date(recoveryDate).toLocaleString('en-MY', { dateStyle: 'medium', timeStyle: 'short' })}
+            onPress={onRecover} divided />}
           <ActionRow icon="receipt" label="Export transactions as CSV" description="Open in Excel or Sheets" onPress={onExportCsv} divided />
         </View>
       </View>
 
-      <Text style={styles.footer}>Budget records stay on this device unless you share an export.</Text>
+      <Text style={styles.footer}>Android also backs up your budget to your Google account and restores it when you reinstall the app or set up a new phone (turn on Backup by Google in Android settings). Your ILMU key is not included. Export a backup to keep a copy you can restore any time.</Text>
       <View style={styles.credits}><TextAction label="Icon licenses" onPress={() => Alert.alert('Icon licenses', lucideLicense)} /></View>
     </ScrollView>
   );
