@@ -66,16 +66,20 @@ test('stale categories ask for a current choice and empty active accounts cannot
   assert.equal(prepareHelperEntries(shorthandIntent('Lunch 8', zeroBalance), zeroBalance).rows[0].amount, -8);
 });
 
-test('a transfer asks for a distinct destination before preparing the whole batch', () => {
+test('a transfer asks for an explicit source and then a distinct destination before preparing the batch', () => {
   const intent = { kind: 'record', language: 'en', entries: [
     { type: 'expense', title: 'Lunch', amount: 8, categoryId: 'food' },
     { type: 'transfer', title: 'Wallet top-up', amount: 20 },
   ] };
   const question = prepareHelperEntries(intent, context);
   assert.equal(question.index, 1);
-  assert.equal(question.field, 'toAccountId');
-  assert.deepEqual(question.choices.map(item => item.id), [2]);
+  assert.equal(question.field, 'accountId');
+  assert.deepEqual(question.choices.map(item => item.id), [1, 2]);
   assert.equal(question.rows, undefined);
+  intent.entries[1].accountId = 1;
+  const destination = prepareHelperEntries(intent, context);
+  assert.equal(destination.field, 'toAccountId');
+  assert.deepEqual(destination.choices.map(item => item.id), [2]);
   intent.entries[1].toAccountId = 2;
   const ready = prepareHelperEntries(intent, context);
   assert.equal(ready.rows.length, 2);
@@ -84,6 +88,19 @@ test('a transfer asks for a distinct destination before preparing the whole batc
   const sameAccount = prepareHelperEntries(intent, context);
   assert.equal(sameAccount.field, 'accountId');
   assert.deepEqual(sameAccount.choices.map(item => item.id), [2]);
+});
+
+test('a later reimbursement through today reduces an earlier period, while future records are ignored', () => {
+  const original = expense(1, 30, '2026-10-20', 'food', { reimbursable: true });
+  const report = spendingReview({ categories, now, period: 'last_month', transactions: [
+    original,
+    { id: 2, type: 'income', amount: 12, date: '2026-11-05', reimbursementFor: 1 },
+    { id: 3, type: 'income', amount: 200, date: '2026-11-19', reimbursementFor: 1 },
+    expense(4, 500, '2026-11-19'),
+  ] });
+  assert.deepEqual(report.records.map(item => item.id), [1]);
+  assert.match(report.summary, /RM 18\.00/);
+  assert.doesNotMatch(report.summary, /RM 500\.00/);
 });
 
 test('invalid amounts and dates are rejected before any entries can be saved', () => {

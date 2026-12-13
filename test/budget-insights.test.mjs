@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assetAllocation, assetOverview, balanceTrendDomain, categorySlices, dailyAllowances, dailySpendingAverage,
+import { assetAllocation, assetOverview, balanceTrendDomain, categorySlices, currentLedger, dailyAllowances, dailySpendingAverage,
   filterActivity, monthlySavingsPace, periodBounds, periodTotals } from '../lib/budget-insights.js';
 import { cents, localDay } from '../lib/budget-store.js';
 
@@ -100,6 +100,35 @@ test('daily net worth preserves cent precision when reversing a future change an
   ];
   assert.deepEqual(assetOverview([account], [], transactions, new Date(2026, 10, 23)).trend.slice(-2).map(point => point.value),
     [-0.34, -0.28]);
+});
+
+test('current ledger reverses future transfers and goal deposits without changing raw ledger rows', () => {
+  const assets = [{ id: 'cash', balance: 80 }, { id: 'bank', balance: 45 }];
+  const goals = [{ id: 'trip', savedAmount: 30 }];
+  const transactions = [
+    { id: 1, date: '2026-11-23', type: 'income', amount: 10, assetId: 'cash' },
+    { id: 2, date: '2026-11-25', type: 'transfer', subType: 'internal', amount: 20, assetId: 'cash', toAssetId: 'bank' },
+    { id: 3, date: '2026-11-26', type: 'transfer', subType: 'goal_deposit', amount: 5, assetId: 'bank', goalId: 'trip' },
+  ];
+  const current = currentLedger({ assets, goals, transactions }, '2026-11-24');
+  assert.deepEqual(current.assets.map(asset => asset.balance), [100, 30]);
+  assert.equal(current.goals[0].savedAmount, 25);
+  assert.deepEqual(current.transactions.map(entry => entry.id), [1]);
+  assert.equal(assets[0].balance, 80);
+  assert.equal(goals[0].savedAmount, 30);
+  assert.equal(transactions[1].amount, 20);
+});
+
+test('asset overview uses as-of-today balances and excludes future entries from its trend', () => {
+  const overview = assetOverview([{ id: 'cash', balance: 70 }], [{ id: 'goal', savedAmount: 15 }], [
+    { date: '2026-11-23', type: 'income', amount: 10, assetId: 'cash' },
+    { date: '2026-11-25', type: 'expense', amount: -20, assetId: 'cash' },
+    { date: '2026-11-26', type: 'transfer', subType: 'goal_deposit', amount: 5, assetId: 'cash', goalId: 'goal' },
+  ], new Date(2026, 10, 24));
+  assert.equal(overview.assets, 105);
+  assert.equal(overview.savings, 10);
+  assert.equal(overview.netWorth, 105);
+  assert.deepEqual(overview.trend.slice(-3).map(point => point.value), [95, 105, 105]);
 });
 
 test('activity search includes older entries and drill-downs add up to the selected report', () => {

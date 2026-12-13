@@ -18,6 +18,7 @@ import {
   excelSheetToRows,
   parseExcel,
   parseXml,
+  excelRangeWithinLimits,
 } from '../lib/import-transactions.js';
 import { DatabaseSync } from 'node:sqlite';
 import { createBudgetStore } from '../lib/budget-store.js';
@@ -122,6 +123,29 @@ test('buildCsvDrafts uses a signed amount column with an explicit type column', 
   assert.equal(drafts.find(d => d.title === 'ATM move').type, 'transfer');
 });
 
+test('credit and debit columns control direction when type text conflicts, with ambiguity flagged', () => {
+  const map = { date: 0, description: 1, moneyIn: 2, moneyOut: 3, type: 4 };
+  const drafts = buildCsvDrafts([
+    ['2026-02-01', 'Refund', '12.00', '', 'Payment received'],
+    ['2026-02-02', 'Card payment', '', '4.00', 'Salary'],
+    ['2026-02-03', 'Between accounts', '20.00', '', 'Transfer'],
+  ], map, {});
+  assert.equal(drafts[0].type, 'income');
+  assert.equal(drafts[0].needsReview, false);
+  assert.equal(drafts[1].type, 'expense');
+  assert.equal(drafts[1].needsReview, true);
+  assert.match(drafts[1].reviewNote, /conflicts/i);
+  assert.equal(drafts[2].type, 'transfer');
+});
+
+test('ambiguous type text does not silently choose signed amount direction', () => {
+  const [draft] = buildCsvDrafts([['2026-02-01', '-12.00', 'Payment received']],
+    { date: 0, amount: 1, type: 2 }, {});
+  assert.equal(draft.type, null);
+  assert.equal(draft.directionNeedsReview, true);
+  assert.equal(draft.amountSen, 1200);
+});
+
 test('signed amount direction can be chosen and zero or malformed rows remain reviewable', () => {
   const { headers, rows } = parseCsv('Date,Amount\n2026-02-01,-12.00\n2026-02-02,0\nbad date,abc');
   const drafts = buildCsvDrafts(rows, guessFieldMap(headers), { negativeMeans: 'expense' });
@@ -162,6 +186,13 @@ test('zero debit or credit is treated as no movement beside a nonzero paired amo
     { type: 'expense', amountSen: 1250, needsReview: false });
   assert.deepEqual({ type: credit[0].type, amountSen: credit[0].amountSen, needsReview: credit[0].needsReview },
     { type: 'income', amountSen: 1250, needsReview: false });
+});
+
+test('Excel date instants use the Malaysia calendar day and large worksheet ranges are rejected', () => {
+  assert.equal(excelCell({ t: 'd', v: new Date('2026-01-31T16:30:00.000Z') }), '2026-02-01');
+  assert.equal(excelCell({ t: 'd', v: new Date('2026-02-01T15:59:00.000Z') }), '2026-02-01');
+  assert.equal(excelRangeWithinLimits({ s: { r: 0, c: 0 }, e: { r: 100, c: 10 } }), true);
+  assert.equal(excelRangeWithinLimits({ s: { r: 0, c: 0 }, e: { r: 1048575, c: 16383 } }), false);
 });
 
 test('signed amount without a type requires an explicit direction choice', () => {
@@ -275,10 +306,21 @@ test('flagDuplicates marks repeats inside the batch and near the ledger', () => 
   const flagged = flagDuplicates(drafts, ledger);
   assert.equal(flagged[0].duplicate, false);
   assert.equal(flagged[1].duplicate, true);
+  assert.equal(flagged[1].included, false);
   assert.equal(flagged[2].duplicate, true);
   // Same amount but a different description is not a duplicate.
   const other = flagDuplicates(toReviewDrafts([{ type: 'expense', amountSen: 250, day: '2026-05-03', title: 'Books' }]), ledger);
   assert.equal(other[0].duplicate, false);
+});
+
+test('date candidates are checked for batch duplicates and duplicates are excluded by default', () => {
+  const rows = toReviewDrafts([
+    { type: 'expense', amountSen: 100, formatCandidates: ['2026-04-03', '2026-03-04'], title: 'Cafe' },
+    { type: 'expense', amountSen: 100, day: '2026-03-04', title: 'Cafe' },
+  ]);
+  const flagged = flagDuplicates(rows, []);
+  assert.equal(flagged[1].duplicate, true);
+  assert.equal(flagged[1].included, false);
 });
 
 test('reviewTotals counts only included rows', () => {
@@ -374,6 +416,16 @@ test('excelCell converts date cells to unambiguous days and keeps numbers', () =
   assert.equal(rows[0][2], 'Salary');
 });
 
+test('Excel date serials retain Malaysia dates at midnight and late evening', () => {
+  const start = excelSerial('2026-04-03');
+  const parsed = parseExcel(excelBuffer([
+    ['Date'],
+    [{ t: 'n', v: start, z: 'dd/mm/yyyy hh:mm' }],
+    [{ t: 'n', v: start + (22.5 / 24), z: 'dd/mm/yyyy hh:mm' }],
+  ]));
+  assert.deepEqual(excelSheetToRows(parsed.sheets[0]), [['2026-04-03'], ['2026-04-03']]);
+});
+
 test('excelSheetToRows and buildExcelDrafts handle separate money-in and money-out columns', () => {
   const buffer = excelBuffer([
     ['Date', 'Description', 'Money In', 'Money Out'],
@@ -413,6 +465,34 @@ test('buildExcelDrafts uses a signed amount column and string dates', () => {
 });
 
 // --- Store batch save ---------------------------------------------------
+
+test('a payment received in the credit column credits the saved account exactly once', async () => {
+  const { db } = sqlFixture();
+  const store = createBudgetStore(() => db, async () => []);
+  const assets = [{ id: 1, name: 'Bank', balance: 1000 }];
+  const categories = { income: [{ id: 'other', name: 'Other' }], expense: [{ id: 'other', name: 'Other' }] };
+  await store.save({ assets, categories });
+  const drafts = buildCsvDrafts([['2026-12-01', 'Payment received', '100.00', '']],
+    guessFieldMap(['Date', 'Type', 'Credit', 'Debit']));
+  const rows = reviewEntries(toReviewDrafts(drafts), { assets, categories, defaultAccountId: 1 });
+  await store.changeHelperBatch({ rows, source: 'import' });
+  const saved = await store.read();
+  assert.equal(saved.assets[0].balance, 1100);
+  assert.equal(saved.transactions[0].amount, 100);
+  assert.equal(saved.transactions[0].type, 'income');
+});
+
+test('Chinese directions and descriptions remain distinct and ambiguous dates check the ledger', () => {
+  const drafts = buildCsvDrafts([['2026-12-01', '收入', '100'], ['2026-12-02', '支出', '20']],
+    { date: 0, type: 1, amount: 2 });
+  assert.deepEqual(drafts.map(row => row.type), ['income', 'expense']);
+  const rows = toReviewDrafts([
+    { title: '午餐', type: 'expense', amountSen: 500, formatCandidates: ['2026-12-01', '2026-01-12'] },
+    { title: '早餐', type: 'expense', amountSen: 500, day: '2026-12-01' },
+  ]);
+  const result = flagDuplicates(rows, [{ title: '午餐', amount: -5, type: 'expense', date: '2026-12-01' }]);
+  assert.deepEqual(result.map(row => row.included), [false, true]);
+});
 
 test('changeHelperBatch saves up to 60 import rows atomically with an import source', async () => {
   const { db } = sqlFixture();

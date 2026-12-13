@@ -103,7 +103,7 @@ export function captureHealth(capture, enabledCount) {
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
   onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
-  onInbox, onBackup, onRestore, onExportCsv, onImport, onSchedules,
+  onInbox, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
@@ -233,6 +233,9 @@ export default function BudgetSettings({
         <View style={[pocketLayout.card, styles.list]}>
           <ActionRow icon="download" label="Export backup" description="Save accounts, transactions and goals" onPress={onBackup} />
           <ActionRow icon="upload" label="Restore backup" description="Load a previously saved backup" onPress={onRestore} divided />
+          {recoveryDate && <ActionRow icon="back" label="Undo last restore"
+            description={'Recover the ledger saved on ' + new Date(recoveryDate).toLocaleString('en-MY', { dateStyle: 'medium', timeStyle: 'short' })}
+            onPress={onRecover} divided />}
           <ActionRow icon="receipt" label="Export transactions as CSV" description="Open in Excel or Sheets" onPress={onExportCsv} divided />
         </View>
       </View>

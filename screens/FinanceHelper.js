@@ -9,6 +9,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Text, TextInput } from './PocketText';
 import { money, PocketIcon, pocket, TextAction } from './budgetUi';
 import { helperText, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper';
+import { withHelperWriteLock } from '../lib/helper-write';
 import { draftsFromExtract, flagDuplicates, toReviewDrafts } from '../lib/import-transactions';
 import ImportReview from './ImportReview';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -268,9 +269,9 @@ export default function FinanceHelper(props) {
       if (!file.canceled && file.assets?.length) {
         const asset = file.assets[0];
         if (/\.xlsx?$/i.test(asset.name) || /excel|spreadsheet|officedocument/i.test(asset.mimeType ?? '')) {
-          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri });
+          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri, size: asset.size });
         } else {
-          setAttachment({ kind: /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '') ? 'xml' : 'csv', name: asset.name, uri: asset.uri, mimeType: asset.mimeType });
+          setAttachment({ kind: /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '') ? 'xml' : 'csv', name: asset.name, uri: asset.uri, mimeType: asset.mimeType, size: asset.size });
         }
       }
     } catch (problem) { setError(problem instanceof Error ? problem.message : tr('Could not attach that file.', 'Tidak dapat melampirkan fail ini.', '无法附加该文件。')); } };
@@ -309,7 +310,7 @@ export default function FinanceHelper(props) {
             ? `${trimmed.name} · ${result.omittedCount} rows omitted; check the original file` : trimmed.name });
       } else {
         if (!active.current) return;
-        latest.current.onImportFile?.({ name: trimmed.name, uri: trimmed.uri, mimeType: trimmed.mimeType, message });
+        latest.current.onImportFile?.({ name: trimmed.name, uri: trimmed.uri, mimeType: trimmed.mimeType, size: trimmed.size, message });
       }
       setAttachment(null);
       setInput('');
@@ -317,8 +318,7 @@ export default function FinanceHelper(props) {
   }
 
   function saveReviewBatch(entries) {
-    writing.current = true;
-    return latest.current.onSaveImport(entries);
+    return withHelperWriteLock(writing, () => latest.current.onSaveImport(entries));
   }
   function choose(id) {
     run(() => {

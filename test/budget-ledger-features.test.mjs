@@ -21,7 +21,8 @@ test('repayments reduce the purchase period spending and recognize cash on the d
   const laterPeriod = periodTotals(entries, 'monthly', december);
   assert.deepEqual([laterPeriod.expense, laterPeriod.income, laterPeriod.cashFlow], [0, 100, 130]);
   assert.deepEqual([...laterPeriod.incomeCategories], [['salary', 100]]);
-  assert.deepEqual(widgetTotals({ transactions: entries }, november), { totalExpense: 10, monthExpense: 10, monthlyBudget: 0 });
+  // As of November the December repayment has not arrived yet.
+  assert.deepEqual(widgetTotals({ transactions: entries }, november), { totalExpense: 40, monthExpense: 40, monthlyBudget: 0 });
   assert.equal(periodTotals([meal], 'monthly', november).expense, 40);
   const assets = [{ id: 'tng', balance: 100 }];
   const paid = applyLedgerChange(assets, [], null, meal);

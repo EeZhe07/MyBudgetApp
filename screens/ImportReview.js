@@ -132,6 +132,9 @@ export default function ImportReview({
               </View>
             </View>
             <Text style={styles.hint}>{saveableEntries.length} ready to save{invalidSelected.length ? ` · ${invalidSelected.length} need review or a date or amount` : ''}</Text>
+            {resolvedRows.some(row => row.duplicate) && <Text style={styles.hint}>
+              {resolvedRows.filter(row => row.duplicate && !row.included).length} possible duplicate{resolvedRows.filter(row => row.duplicate && !row.included).length === 1 ? '' : 's'} excluded. Turn on a row’s switch to include it.
+            </Text>}
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Default account for this batch</Text>
               {activeAssets.length > 1 ? (
@@ -220,7 +223,7 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
       {Boolean(row.duplicate) && (
         <View style={styles.flag}>
           <PocketIcon name="dots" size={14} color={pocket.danger} />
-          <Text style={styles.flagText}>Possible duplicate of an existing or repeated transaction. Keep it on if this payment really happened again.</Text>
+          <Text style={styles.flagText}>Possible duplicate of an existing or repeated transaction. It is excluded by default. Turn on its switch to import it if this payment happened again.</Text>
         </View>
       )}
       {Boolean(row.reviewNote) && (

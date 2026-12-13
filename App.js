@@ -37,7 +37,7 @@ import IconPicker from './screens/IconPicker';
 import PocketSheet from './screens/PocketSheet';
 import ScheduledTransactions from './screens/ScheduledTransactions';
 import { AccountDetail, GoalDetail, Receipt } from './screens/BudgetDetails';
-import { dailyAllowances, periodBounds, periodTotals } from './lib/budget-insights';
+import { currentLedger, dailyAllowances, periodBounds, periodTotals } from './lib/budget-insights';
 import BudgetHome, { BudgetNavigation, SavingsGoals } from './screens/BudgetHome';
 import TransactionEntry, { PaymentInbox } from './screens/TransactionEntry';
 import { IdentityIcon, PocketIcon, TextAction, categoryLabel, dateLabel, groupTransactions, isTngAccount, money,
@@ -114,6 +114,8 @@ function BudgetApp() {
   const [alertConfig, setAlertConfig] = useState({ title: '', message: '', buttons: [] });
 
   const [storageStatus, setStorageStatus] = useState('loading');
+  const [ledgerRevision, setLedgerRevision] = useState(null);
+  const [recoveryDate, setRecoveryDate] = useState(null);
   const [drafts, setDrafts] = useState([]);
   const [transferMatches, setTransferMatches] = useState([]);
   const [pairedTransfer, setPairedTransfer] = useState(null);
@@ -210,6 +212,11 @@ function BudgetApp() {
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [helper, setHelper] = useState(null);
   const [reviewDay, setReviewDay] = useState(() => localDay(new Date()));
+  // Keep future records available for editing, but do not count them as cash
+  // movements, repayments or spending until the local calendar day arrives.
+  const posted = useMemo(() => currentLedger({ assets, goals, transactions }, reviewDay),
+    [assets, goals, transactions, reviewDay]);
+  const postedRepayments = useMemo(() => reimbursementTotals(posted.transactions), [posted.transactions]);
   const [helperSession, setHelperSession] = useState({ language: 'en' });
   const helperPreferences = useRef(null);
   const [helperAddress, setHelperAddress] = useState(getHelperUrl());
@@ -446,7 +453,9 @@ function BudgetApp() {
 
   const loadData = async () => {
     try {
-      const data = await budgetStore.read();
+      const { data, revision } = await budgetStore.readSnapshot();
+      setLedgerRevision(revision);
+      setRecoveryDate(await budgetStore.recoveryInfo());
       const loadedAssets = data.assets ?? [];
       setTransactions(data.transactions ?? []);
       setRecurringRules(data.recurringRules ?? []);
@@ -464,9 +473,21 @@ function BudgetApp() {
     }
   };
 
+  // Capture the revision from this render, including in delayed dialog
+  // callbacks. A successful ledger write advances it exactly once.
+  const commitLedger = async operation => {
+    try {
+      const result = await operation(ledgerRevision);
+      if (result) setLedgerRevision(ledgerRevision + 1);
+      return result;
+    } catch (error) {
+      if (error.code === 'STALE_LEDGER') await loadData();
+      throw error;
+    }
+  };
   const persist = async (changes, paymentDraftId = null, match = null) => {
     try {
-      return await budgetStore.save(changes, paymentDraftId, match);
+      return await commitLedger(revision => budgetStore.save(changes, paymentDraftId, match, revision));
     } catch (error) {
       showAlert('Could not save', error.message);
       return null;
@@ -506,7 +527,7 @@ function BudgetApp() {
           }
         }
       }
-      const result = await budgetStore.changeHelperBatch({ rows, undoIds });
+      const result = await commitLedger(expectedRevision => budgetStore.changeHelperBatch({ rows, undoIds, expectedRevision }));
       setTransactions(result.transactions);
       setAssets(result.assets);
       budgetStore.pendingDrafts().then(setDrafts).catch(() => {});
@@ -521,10 +542,10 @@ function BudgetApp() {
     if (savingTransaction.current) throw new Error('Another record is being saved. Please try again.');
     savingTransaction.current = true;
     try {
-      const result = await budgetStore.changeHelperBatch({
+      const result = await commitLedger(expectedRevision => budgetStore.changeHelperBatch({
         rows: entries.map(entry => ({ ...entry, title: entry.title, note: entry.title, concept: 'import' })),
-        limit: 60, source: 'import',
-      });
+        limit: 60, source: 'import', expectedRevision,
+      }));
       setTransactions(result.transactions);
       setAssets(result.assets);
       return result.saved;
@@ -552,7 +573,7 @@ function BudgetApp() {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') post(); });
     const timer = setInterval(post, 30000);
     return () => { subscription.remove(); clearInterval(timer); };
-  }, [storageStatus, recurringRules, assets, transactions, categories]);
+  }, [storageStatus, recurringRules, assets, transactions, categories, ledgerRevision]);
 
   useEffect(() => {
     if (storageStatus !== 'ready') return;
@@ -644,8 +665,8 @@ function BudgetApp() {
     checkingBudgets.current = checkingBudgets.current.then(async () => {
       const now = new Date();
       const saved = JSON.parse(await AsyncStorage.getItem('budget-alerts') ?? 'null');
-      const { alerts, state } = checkBudgetAlerts({ transactions, limits: categoryBudgets[localDay(now).slice(0, 7)] ?? {},
-        categories: categories.expense, reimbursements, saved, now });
+      const { alerts, state } = checkBudgetAlerts({ transactions: posted.transactions, limits: categoryBudgets[localDay(now).slice(0, 7)] ?? {},
+        categories: categories.expense, reimbursements: postedRepayments, saved, now });
       for (const alert of alerts) {
         const shown = await notifyBudget({ id: 'budget-alert-' + alert.category.id, ...budgetAlertMessage(alert, categoryLabel(alert.category)) })
           .catch(() => false);
@@ -654,7 +675,7 @@ function BudgetApp() {
       }
       await AsyncStorage.setItem('budget-alerts', JSON.stringify(state));
     }).catch(() => {});
-  }, [storageStatus, transactions, categoryBudgets, categories, reimbursements]);
+  }, [storageStatus, posted.transactions, categoryBudgets, categories, postedRepayments]);
 
   // Also on every return to the app, so turning notifications on in Android settings takes effect.
   useEffect(() => {
@@ -811,9 +832,9 @@ function BudgetApp() {
     savingTransaction.current = true;
     setDraftBusy(pendingId);
     try {
-      const linked = await budgetStore.linkPaymentMatch({
+      const linked = await commitLedger(revision => budgetStore.linkPaymentMatch({
         outgoingId: match.outgoing.id, incomingId: match.incoming.id, transactionId: match.transaction.id,
-      });
+      }, revision));
       if (linked) {
         setTransactions(current => current.map(item => item.id === linked.id ? linked : item));
         setDrafts(current => current.filter(item => item.id !== pendingId));
@@ -868,7 +889,7 @@ function BudgetApp() {
     savingTransaction.current = true;
     setDraftBusy(draft.id);
     try {
-      const linked = await budgetStore.linkDraftToTransaction(draft.id, entry.id);
+      const linked = await commitLedger(revision => budgetStore.linkDraftToTransaction(draft.id, entry.id, null, revision));
       if (linked) {
         setTransactions(current => current.map(item => item.id === linked.id ? linked : item));
         setDrafts(current => current.filter(item => item.id !== draft.id));
@@ -885,18 +906,29 @@ function BudgetApp() {
     }
   };
 
-  const restoreBackup = () => restoreBudgetBackup(async data => {
+  const replaceLedger = async operation => {
     if (savingTransaction.current) throw new Error('Wait for the current record to finish saving, then try again.');
     savingTransaction.current = true;
     try {
-      await budgetStore.restore(data);
+      await operation();
       setCurrentPage('home');
       await loadData();
       await refreshCapture();
     } finally {
       savingTransaction.current = false;
     }
-  }, storageStatus === 'ready' ? showAlert : Alert.alert);
+  };
+  const restoreBackup = () => restoreBudgetBackup(data => replaceLedger(() =>
+    budgetStore.restore(data, storageStatus === 'ready' ? ledgerRevision : undefined)),
+    storageStatus === 'ready' ? showAlert : Alert.alert);
+  const recoverLedger = () => showAlert('Undo the last restore?',
+    'This replaces your current ledger and pending payment reviews with the copy saved before the last restore. Any changes since then will be lost. Export a backup first if you need to keep them.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Undo restore', style: 'destructive', onPress: async () => {
+        try { await replaceLedger(() => budgetStore.recover(ledgerRevision)); }
+        catch (error) { showAlert('Could not undo restore', error.message); }
+      } },
+    ]);
 
   useEffect(() => {
     if (Platform.OS !== 'android' || storageStatus !== 'ready') return;
@@ -916,7 +948,7 @@ function BudgetApp() {
       }
     };
     updateWidget();
-  }, [storageStatus, transactions, monthlyBudgets]);
+  }, [storageStatus, transactions, monthlyBudgets, reviewDay]);
 
   const receiptBack = receiptRoute?.from ?? 'home';
   const activityBack = activity.from;
@@ -947,10 +979,12 @@ function BudgetApp() {
 
   const monthKey = localDay(currentMonth).slice(0, 7);
   const monthlyBudget = monthlyBudgets[monthKey] ?? 0;
-  const homeTransactions = transactions.filter(entry => entry.subType !== 'opening' &&
-    transactionDay(entry.date).slice(0, 7) === monthKey);
-  const homeGroups = groupTransactions([...homeTransactions].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 7));
-  const homeTotals = periodTotals(transactions, 'monthly', currentMonth, reimbursements);
+  const homeTransactions = useMemo(() => posted.transactions.filter(entry => entry.subType !== 'opening' &&
+    transactionDay(entry.date).slice(0, 7) === monthKey), [posted.transactions, monthKey]);
+  const homeGroups = useMemo(() => groupTransactions([...homeTransactions]
+    .sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 7)), [homeTransactions]);
+  const homeTotals = useMemo(() => periodTotals(homeTransactions, 'monthly', currentMonth, postedRepayments),
+    [homeTransactions, currentMonth, postedRepayments]);
   const homeSpending = homeTotals.expense;
   const allowance = dailyAllowances(currentMonth, monthlyBudget, homeSpending);
   const openNewTransaction = (template, accountId, goalId = null) => {
@@ -1169,22 +1203,24 @@ function BudgetApp() {
     }
     savingTransaction.current = true;
     try {
-      const ledger = applyLedgerChange(assets, goals, target, null);
-      const updated = transactions.filter(transaction => transaction.id !== target.id);
-      if (!await persist({ ...ledger, transactions: updated })) return;
-      setAssets(ledger.assets);
-      setTransactions(updated);
-      setGoals(ledger.goals);
+      const { data, revision } = await budgetStore.deleteTransaction(target);
+      setLedgerRevision(revision);
+      setAssets(data.assets);
+      setTransactions(data.transactions);
+      setGoals(data.goals);
+      setRecurringRules(data.recurringRules ?? []);
       if (receiptRoute?.id === target.id) {
         setCurrentPage(page => page === 'transaction_detail' ? receiptBack : page);
       }
+    } catch (error) {
+      showAlert('Could not delete transaction', error.message);
     } finally {
       savingTransaction.current = false;
     }
   };
 
   const handleAddCategory = async () => {
-    if (!newCatName.trim()) return;
+    if (savingTransaction.current || !newCatName.trim()) return;
     const newCat = {
       id: Date.now().toString(),
       name: newCatName.trim(),
@@ -1198,12 +1234,17 @@ function BudgetApp() {
       updatedCategories.income = [...updatedCategories.income, newCat];
     }
 
-    if (!await saveCategories(updatedCategories)) return;
-    setCategories(updatedCategories);
-    setSelectedCategory(newCat);
-    setNewCatName('');
-    setNewCatAppearance(categoryAppearance());
-    setCategoryModalVisible(false);
+    savingTransaction.current = true;
+    try {
+      if (!await saveCategories(updatedCategories)) return;
+      setCategories(updatedCategories);
+      setSelectedCategory(newCat);
+      setNewCatName('');
+      setNewCatAppearance(categoryAppearance());
+      setCategoryModalVisible(false);
+    } finally {
+      savingTransaction.current = false;
+    }
   };
 
   const handleSaveTransaction = (shouldClose, quickPayment) => commitTransaction(shouldClose, {
@@ -1480,10 +1521,14 @@ function BudgetApp() {
       text: 'Delete goal', style: 'destructive', onPress: () => showAlert('Delete this goal?', goal.title, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete goal', style: 'destructive', onPress: async () => {
-          const updated = goals.filter(item => item.id !== goal.id);
-          if (!await saveGoals(updated)) return;
-          setGoals(updated);
-          setCurrentPage('goals');
+          if (savingTransaction.current) return;
+          savingTransaction.current = true;
+          try {
+            const updated = goals.filter(item => item.id !== goal.id);
+            if (!await saveGoals(updated)) return;
+            setGoals(updated);
+            setCurrentPage('goals');
+          } finally { savingTransaction.current = false; }
         } },
       ]),
     }] : []),
@@ -1574,6 +1619,7 @@ function BudgetApp() {
         }
       }}
       onRestore={restoreBackup}
+      recoveryDate={recoveryDate} onRecover={recoverLedger}
       onExportCsv={exportToCSV}
       onImport={() => setImportPageVisible(true)}
       onSchedules={() => setCurrentPage('recurring')}
@@ -1632,7 +1678,7 @@ function BudgetApp() {
           {(tabPage === 'budget' || (tabPage === 'activity' && activityBack === 'budget')) && (
             <View style={[styles.route, currentPage !== 'budget' && styles.hiddenRoute]}>
               <BudgetPlan limits={categoryBudgets[monthKey] ?? {}} month={currentMonth} budget={monthlyBudget} allowance={allowance} transactions={homeTransactions} categories={categories}
-                reimbursements={reimbursements}
+                reimbursements={postedRepayments}
                 onMonth={() => setMonthModalVisible(true)} onEdit={setBudgetEditor} onBack={() => setCurrentPage('home')}
                 onCategory={category => openActivity({ from: 'budget', type: 'expense', category })}
                 onOpen={openReceipt} recordActions={recordActions} />
@@ -1640,7 +1686,7 @@ function BudgetApp() {
           )}
           {(tabPage === 'goals' || tabPage === 'goal_detail') && (
             <View style={[styles.route, currentPage !== 'goals' && styles.hiddenRoute]}>
-              <SavingsGoals goals={goals} onBack={() => setCurrentPage('home')}
+              <SavingsGoals goals={posted.goals} onBack={() => setCurrentPage('home')}
                 onGoal={goal => { setActiveGoalId(goal.id); setCurrentPage('goal_detail'); }}
                 onNewGoal={openNewGoal} onPinGoal={toggleGoalPin} />
             </View>
@@ -1648,7 +1694,7 @@ function BudgetApp() {
           {(currentPage === 'stats' || (currentPage === 'activity' && activityBack === 'stats') ||
             (currentPage === 'transaction_detail' && receiptBack === 'activity' && activityBack === 'stats')) && (
             <View style={[styles.route, currentPage !== 'stats' && styles.hiddenRoute]}>
-              <BudgetStats transactions={transactions} categories={categories}
+              <BudgetStats transactions={posted.transactions} categories={categories}
                 onReport={openReport}
                 period={statsRange} date={statsDate}
                 onPeriod={setStatsRange} onDate={setStatsDate}
@@ -1671,7 +1717,7 @@ function BudgetApp() {
           )}
           {(tabPage === 'assets' || tabPage === 'asset_detail') && (
             <View style={[styles.route, currentPage !== 'assets' && styles.hiddenRoute]}>
-              <BudgetAssets accounts={assets} goals={goals} transactions={transactions} onAdd={openNewAccount}
+              <BudgetAssets accounts={posted.assets} goals={posted.goals} transactions={posted.transactions} onAdd={openNewAccount}
                 defaultAccountId={defaultAccount?.id} onDefault={changeDefault}
                 onAddLiability={() => openNewAccount('liability')}
                 onOpen={item => { setActiveAssetId(item.id); setCurrentPage('asset_detail'); }} />
@@ -1679,7 +1725,7 @@ function BudgetApp() {
           )}
           {activeAsset && (currentPage === 'asset_detail' || (currentPage === 'transaction_detail' && receiptBack === 'asset_detail')) && (
             <View style={[styles.route, currentPage !== 'asset_detail' && styles.hiddenRoute]}>
-              <AccountDetail account={activeAsset} transactions={transactions} categories={categories}
+              <AccountDetail account={posted.assets.find(asset => asset.id === activeAsset.id)} transactions={posted.transactions} categories={categories}
                 onBack={() => setCurrentPage('assets')} onMenu={() => accountMenu(activeAsset)}
                 onRecord={() => openNewTransaction(null, activeAsset.id)} onAdjust={() => openEditAsset(activeAsset, true)}
                 onReceipt={openReceipt} recordActions={recordActions} />
@@ -1687,7 +1733,7 @@ function BudgetApp() {
           )}
           {activeGoal && (currentPage === 'goal_detail' || (currentPage === 'transaction_detail' && receiptBack === 'goal_detail')) && (
             <View style={[styles.route, currentPage !== 'goal_detail' && styles.hiddenRoute]}>
-              <GoalDetail goal={activeGoal} transactions={transactions} categories={categories}
+              <GoalDetail goal={posted.goals.find(goal => goal.id === activeGoal.id)} transactions={posted.transactions} categories={categories}
                 onBack={() => setCurrentPage('goals')} onMenu={() => goalMenu(activeGoal)}
                 onDeposit={() => openNewTransaction(null, null, activeGoal.id)} onReceipt={openReceipt} recordActions={recordActions} />
             </View>
@@ -1696,7 +1742,7 @@ function BudgetApp() {
             <Receipt key={activeTransaction.id} entry={activeTransaction} categories={categories}
               goalName={goals.find(goal => goal.id === activeTransaction.goalId)?.title ?? activeTransaction.goalName}
               originalExpense={originalExpense} repayments={linkedRepayments}
-              netCost={netExpense(activeTransaction, reimbursements.repaid)}
+              netCost={netExpense(activeTransaction, postedRepayments.repaid)}
               onOpenRelated={entry => openReceipt(entry, receiptBack)}
               onAddRepayment={hasAccounts && activeTransaction.reimbursable && netExpense(activeTransaction, reimbursements.repaid) > 0
                 ? () => openRepayment(activeTransaction) : undefined}
@@ -1726,7 +1772,7 @@ function BudgetApp() {
           initialReport={helper === 'compose' ? undefined : helper} onClose={() => setHelper(null)}
           onInterpret={(message, history) => interpretMessage(message, history, assets, categories)}
           onExtract={extractTransactions}
-          onImportFile={({ name, uri, mimeType, message }) => { setImportPendingFile({ file: { name, uri, mimeType }, message }); setImportPageVisible(true); }}
+          onImportFile={({ name, uri, mimeType, size, message }) => { setImportPendingFile({ file: { name, uri, mimeType, size }, message }); setImportPageVisible(true); }}
           onSave={rows => helperBatch(rows.map(r => ({ ...r })), null)} onUndo={ids => helperBatch(null, ids)}
           onSaveImport={importBatch}
           onEdit={entry => { setHelper(null); openEditTransactionModal(entry); }} />}
