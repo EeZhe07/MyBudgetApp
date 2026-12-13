@@ -54,7 +54,7 @@ export function AccountDetail({ account, transactions, categories, onBack, onMen
   );
 }
 
-export function Receipt({ entry, categories, backLabel, goalName, originalExpense, repayments, netCost,
+export function Receipt({ entry, categories, backLabel, goalName, originalExpense, repayments, netCost, reviewDay,
   onAddRepayment, onOpenRelated, onBack, onEdit, onMenu }) {
   const category = categories[entry.type]?.find(item => item.id === entry.categoryId);
   const type = originalExpense ? 'Repayment' : { expense: 'Expense', income: 'Income', transfer: 'Transfer' }[entry.type];
@@ -97,7 +97,8 @@ export function Receipt({ entry, categories, backLabel, goalName, originalExpens
             <>
               <Text style={[styles.meta, pocketLayout.figures]}>{money(netCost)} net cost · {money(Math.abs(entry.amount) - netCost)} reimbursed</Text>
               {repayments.map(item => (
-                <TextAction key={item.id} icon="chevron" label={(item.title || 'Repayment') + ' · ' + money(item.amount)}
+                <TextAction key={item.id} icon="chevron" label={(item.title || 'Repayment') + ' · ' + money(item.amount) +
+                  (transactionDay(item.date) > reviewDay ? ' · Scheduled ' + transactionDay(item.date) : '')}
                   labelStyle={pocketLayout.figures} onPress={() => onOpenRelated(item)} />
               ))}
               {onAddRepayment && <TextAction icon="plus" label="Record repayment" onPress={onAddRepayment} />}

@@ -22,6 +22,8 @@ import {
 } from '../lib/import-transactions.js';
 import { DatabaseSync } from 'node:sqlite';
 import { createBudgetStore } from '../lib/budget-store.js';
+import { Zip, ZipDeflate } from 'fflate';
+import { csvCell, expandWorkbook, isExcelStatement, readStatement } from '../lib/statement-files.js';
 
 function sqlFixture() {
   const sql = new DatabaseSync(':memory:');
@@ -296,6 +298,53 @@ test('toReviewDrafts keeps broken rows flagged instead of dropping them', () => 
   assert.equal(rows[1].included, true);
 });
 
+test('CSV export protects text while retaining signed numeric amounts and quoted notes', () => {
+  for (const text of ['=2+2', ' +3', '-3', '@hello', '\tword', '\rword', '\nword', '\uFEFF =1']) {
+    assert.equal(csvCell(text), '"\'' + text + '"');
+  }
+  assert.equal(csvCell(-3.5), '"-3.50"');
+  assert.equal(csvCell('tea, "hot"'), '"tea, ""hot"""');
+  assert.equal(csvCell(null), '""');
+});
+
+test('cached file size must be known and within bounds before any text or base64 read', async () => {
+  assert.equal(isExcelStatement({ name: 'report.csv', mimeType: 'application/vnd.ms-excel' }), false);
+  assert.equal(isExcelStatement({ name: 'report', mimeType: 'application/vnd.ms-excel' }), true);
+  const reads = [];
+  const fs = {
+    getInfoAsync: async () => ({ exists: true, size: 21 * 1024 * 1024 }),
+    readAsStringAsync: async (uri, options) => reads.push([uri, options.encoding]),
+  };
+  for (const encoding of ['utf8', 'base64']) {
+    await assert.rejects(readStatement(fs, { uri: 'file' }, encoding), /20 MB/);
+    await assert.rejects(readStatement(fs, { uri: 'file', size: 1 }, encoding), /20 MB/);
+  }
+  fs.getInfoAsync = async () => ({ exists: true });
+  await assert.rejects(readStatement(fs, { uri: 'file' }, 'utf8'), /verify/);
+  assert.deepEqual(reads, []);
+  fs.getInfoAsync = async () => ({ exists: true, size: 120 });
+  await readStatement(fs, { uri: 'file' }, 'utf8');
+  assert.deepEqual(reads, [['file', 'utf8']]);
+});
+
+test('duplicates track resolved accounts, transfer destinations and explicit review choices', () => {
+  const assets = [{ id: 1, name: 'Cash' }, { id: 2, name: 'My Bank' }, { id: 3, name: 'Card' }];
+  const ledger = [{ assetId: 1, type: 'expense', date: '2026-05-01', title: 'Tea', amount: -5 }];
+  const [row] = toReviewDrafts([{ type: 'expense', day: '2026-05-02', title: 'Tea', amountSen: 500 }]);
+  const resolve = (draft, defaultAccountId) => flagDuplicates([draft], ledger, { assets, defaultAccountId })[0];
+  const excluded = resolve(row, 1);
+  assert.equal(excluded.included, false);
+  assert.equal(resolve(excluded, 2).included, true);
+  assert.equal(resolve({ ...row, account: 'my-bank' }, 1).included, true);
+  assert.equal(resolve({ ...row, account: 'my-bank', accountId: 1 }, 2).included, false);
+  assert.equal(resolve({ ...row, inclusionOverride: true }, 1).included, true);
+  assert.equal(resolve({ ...row, inclusionOverride: false }, 2).included, false);
+  const transfer = { ...row, type: 'transfer', accountId: 1, toAccountId: 2 };
+  const rows = flagDuplicates([transfer, { ...transfer, key: 'b', toAccountId: 3 },
+    { ...transfer, key: 'c' }], [], { assets });
+  assert.deepEqual(rows.map(item => item.included), [true, true, false]);
+});
+
 test('flagDuplicates marks repeats inside the batch and near the ledger', () => {
   const drafts = toReviewDrafts([
     { type: 'expense', amountSen: 100, day: '2026-05-02', title: 'Coffee' },
@@ -398,11 +447,31 @@ test('parseExcel reads sheets, headers and rows', () => {
   assert.equal(sheet.rows.length, 2);
 });
 
-test('parseExcel tolerates non-spreadsheet bytes by yielding unusable sheets', () => {
-  // SheetJS falls back to CSV parsing for plain text, so garbage never throws.
-  // The result has no data rows, which the mapping flow reports as "no transactions".
-  const parsed = parseExcel(Buffer.from('not an excel file'));
-  assert.ok(parsed.error || parsed.sheets.every(sheet => sheet.rows.length === 0));
+test('streamed workbook parts are limited even when headers omit expanded sizes', () => {
+  const chunks = [];
+  const zip = new Zip((error, data) => {
+    if (error) throw error;
+    chunks.push(data);
+  });
+  const part = new ZipDeflate('[Content_Types].xml');
+  zip.add(part);
+  part.push(Buffer.from('<Types/>'), true);
+  zip.end();
+  const bytes = Buffer.concat(chunks);
+  assert.equal(expandWorkbook(bytes, 8).files[part.filename].content.length, 8);
+  assert.throws(() => expandWorkbook(bytes, 7), /expands beyond/);
+});
+
+test('bounded expansion accepts compressed XLSX and preserves legacy XLS imports', () => {
+  const book = makeWorkbook([['Date', 'Note'], ['2026-05-01', '午餐']]);
+  const bytes = xlsx.write(book, { type: 'buffer', compression: true });
+  const expanded = expandWorkbook(bytes);
+  const total = Object.values(expanded.files).reduce((sum, part) => sum + part.content.length, 0);
+  assert.throws(() => expandWorkbook(bytes, total - 1), /expands beyond/);
+  assert.equal(parseExcel(new Uint8Array(bytes)).sheets[0].rows[0][1].v, '午餐');
+  const xls = xlsx.write(book, { type: 'buffer', bookType: 'xls' });
+  assert.equal(parseExcel(new Uint8Array(xls)).sheets[0].rows[0][1].v, '午餐');
+  assert.ok(parseExcel(Buffer.from('not an excel file')).error);
 });
 
 test('excelCell converts date cells to unambiguous days and keeps numbers', () => {

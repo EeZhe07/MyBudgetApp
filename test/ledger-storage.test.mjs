@@ -1,8 +1,34 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { applyLedgerChange, createBudgetStore, readBackup } from '../lib/budget-store.js';
+import { applyLedgerChange, createBudgetStore, createLedgerLoader, readBackup } from '../lib/budget-store.js';
 import { postDueRules } from '../lib/budget-recurring.js';
+
+test('reload keeps data, revision and recovery date together when older loads finish late', async () => {
+  let revision = 0;
+  const pending = [];
+  const loader = createLedgerLoader({
+    async readSnapshot() { return { revision: ++revision, data: 'snapshot ' + revision }; },
+    recoveryInfo() { return new Promise((resolve, reject) => pending.push({ resolve, reject })); },
+  });
+  const events = [];
+  const load = () => loader.load(snapshot => events.push(snapshot), error => events.push(error));
+  const first = load(), second = load(), latest = load();
+  pending[2].resolve('today');
+  await latest;
+  pending[0].resolve('yesterday');
+  pending[1].reject(new Error('stale failure'));
+  await Promise.all([first, second]);
+  const beforeWrite = load();
+  loader.invalidate();
+  pending[3].resolve('earlier');
+  await beforeWrite;
+  assert.deepEqual(events, [{ revision: 3, data: 'snapshot 3', recoveryDate: 'today' }]);
+  const failure = load();
+  pending[4].reject(new Error('current failure'));
+  await failure;
+  assert.equal(events[1].message, 'current failure');
+});
 
 function fixture() {
   const sql = new DatabaseSync(':memory:');

@@ -5,16 +5,16 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Text } from './PocketText';
 import { PocketIcon, ScreenTitle, TextAction, pocket, pocketLayout } from './budgetUi';
 import {
-  buildCsvDrafts, dateFormats, excelSheetToRows, flagDuplicates, guessFieldMap, parseCsv,
+  buildCsvDrafts, dateFormats, excelSheetToRows, guessFieldMap, parseCsv,
   parseExcel, parseXml, resolveDay, toReviewDrafts,
 } from '../lib/import-transactions';
 import ImportReview from './ImportReview';
+import { isExcelStatement, readStatement } from '../lib/statement-files';
 
 const fieldNames = {
   date: 'Date', description: 'Description', amount: 'Amount', type: 'Type (expense/income/transfer)',
   account: 'Account', category: 'Category', currency: 'Currency', moneyIn: 'Money in (credit)', moneyOut: 'Money out (debit)',
 };
-const maxImportFileBytes = 20 * 1024 * 1024;
 
 // Hermes has no Node Buffer or atob, so decode base64 with plain JS.
 function base64ToBytes(base64) {
@@ -53,21 +53,14 @@ export default function ImportTransactions({ assets, categories, transactions, d
   }, [initialMessage, initialFileName]);
 
   async function loadAsset(asset) {
-    if (Number(asset.size) > maxImportFileBytes) {
-      setError('This file is larger than 20 MB. Choose a smaller export to import safely.');
-      return;
-    }
-    const isExcel = /\.xlsx?$/i.test(asset.name) || /excel|spreadsheet|officedocument/i.test(asset.mimeType ?? '');
     const isXml = /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '');
-    if (isExcel) {
-      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
-      if (base64.length * 0.75 > maxImportFileBytes) { setError('This file is larger than 20 MB. Choose a smaller export to import safely.'); return; }
+    if (isExcelStatement(asset)) {
+      const base64 = await readStatement(FileSystem, asset, 'base64');
       const parsed = parseExcel(base64ToBytes(base64));
       if (parsed.error) { setError(parsed.error); return; }
       setFile({ kind: 'excel', name: asset.name }); setSheets(parsed.sheets); setSheetIndex(0); setMap(guessFieldMap(parsed.sheets[0].headers));
     } else {
-      const text = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'utf8' });
-      if (text.length > maxImportFileBytes) { setError('This file is larger than 20 MB. Choose a smaller export to import safely.'); return; }
+      const text = await readStatement(FileSystem, asset, 'utf8');
       const parsed = isXml ? parseXml(text) : parseCsv(text);
       if (parsed.error) { setError(parsed.error); return; }
       const { headers, rows } = parsed.sheets?.[0] ?? parsed;
@@ -130,7 +123,7 @@ export default function ImportTransactions({ assets, categories, transactions, d
     if (csvRows.length > 60) { setError(`This file has ${csvRows.length} rows. Imports are limited to 60 rows; choose a smaller file.`); return; }
     const drafts = buildCsvDrafts(csvRows, map, { dateFormat, negativeMeans });
     if (!drafts?.length) { setError('No transactions could be built from these fields. Check the date and amount mapping.'); return; }
-    setReviewRows(flagDuplicates(toReviewDrafts(drafts), transactions));
+    setReviewRows(toReviewDrafts(drafts));
     setError('');
   }
 
@@ -251,7 +244,7 @@ export default function ImportTransactions({ assets, categories, transactions, d
       </ScrollView>
       {reviewRows && (
         <ImportReview visible title="Import transactions" sourceLabel={file?.name}
-          rows={reviewRows} dateFormat={dateFormat} ambiguous={ambiguous}
+          rows={reviewRows} dateFormat={dateFormat} ambiguous={ambiguous} transactions={transactions}
           assets={assets} categories={categories} defaultAccountId={contextualDefaultAccountId}
           onImport={async entries => { await onImport(entries); setReviewRows(null); }} onClose={() => setReviewRows(null)} />
       )}

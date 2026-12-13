@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import { PocketIcon, TextAction, pocket, money } from './budgetUi';
-import { dateFormats, parseDate, reviewEntries, reviewTotals, sampleHasAmbiguousDates } from '../lib/import-transactions';
+import { dateFormats, flagDuplicates, parseDate, reviewAccount, reviewEntries, reviewTotals, sampleHasAmbiguousDates } from '../lib/import-transactions';
 
 const typeLabels = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const typeKeys = ['expense', 'income', 'transfer'];
@@ -14,7 +14,7 @@ const hasForeignCurrency = row => Boolean(row.foreignCurrency || row.currencyNee
 // onImport, which saves them through the helper batch path.
 export default function ImportReview({
   visible, title, sourceLabel, rows: initialRows, dateFormat, ambiguous, assets, categories, defaultAccountId,
-  onImport, onClose, onRowsChanged, fromChat,
+  onImport, onClose, onRowsChanged, fromChat, transactions,
 }) {
   const [rows, setRows] = useState(() => initialRows ?? []);
   const [editingKey, setEditingKey] = useState(null);
@@ -38,7 +38,8 @@ export default function ImportReview({
   }, [visible, initialRows, dateFormat, initialAccountId]);
 
   const effectiveFormat = askingFormat ? null : format;
-  const resolvedRows = askingFormat || format ? applyFormat(rows, effectiveFormat) : rows;
+  const resolvedRows = useMemo(() => flagDuplicates(applyFormat(rows, effectiveFormat), transactions,
+    { assets, defaultAccountId: batchAccountId }), [rows, effectiveFormat, transactions, assets, batchAccountId]);
   const totals = reviewTotals(resolvedRows);
   const entries = useMemo(() => reviewEntries(resolvedRows, { assets, categories, defaultAccountId: batchAccountId }),
     [resolvedRows, assets, categories, batchAccountId]);
@@ -55,7 +56,7 @@ export default function ImportReview({
   }
 
   function toggleRow(row) {
-    update(rows.map(item => item.key === row.key ? { ...item, included: !item.included } : item));
+    patchRow(row.key, { inclusionOverride: !row.included });
   }
 
   function patchRow(key, patch) {
@@ -197,9 +198,7 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
     setDateText(row.day ?? '');
     setEditError('');
   }, [row.key, row.amountSen, row.title, row.day]);
-  const normalizeAccountName = value => String(value ?? '').trim().toLowerCase().replace(/['’\s.-]/g, '');
-  const fileAccount = row.account ? assets.filter(asset => normalizeAccountName(asset.name) === normalizeAccountName(row.account)) : [];
-  const resolvedAccount = row.accountId != null ? assets.find(asset => asset.id === row.accountId) : fileAccount.length === 1 ? fileAccount[0] : assets.find(asset => asset.id === batchAccountId);
+  const { account: resolvedAccount, unmatched } = reviewAccount(row, assets, batchAccountId);
   const sourceAccountId = resolvedAccount?.id ?? null;
   const accountName = resolvedAccount?.name ?? (row.account ?? 'No account');
   const transferInvalid = row.type === 'transfer' && row.toAccountId != null && row.toAccountId === sourceAccountId;
@@ -242,7 +241,7 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
         <View style={styles.flag}><PocketIcon name="search" size={14} color={pocket.danger} />
           <Text style={styles.flagText}>Confirm whether this transaction is money in or money out by choosing its type below.</Text></View>
       )}
-      {Boolean(row.account && fileAccount.length !== 1) && (
+      {unmatched && (
         <View style={styles.flag}><PocketIcon name="search" size={14} color={pocket.danger} />
           <Text style={styles.flagText}>Could not uniquely match “{row.account}” to an account. This row will use {assets.find(a => a.id === batchAccountId)?.name ?? 'the batch default'}.</Text></View>
       )}
@@ -327,7 +326,7 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
             </>
           )}
           <View style={styles.editActions}>
-            <TextAction label="Remove from batch" onPress={() => { onPatch({ included: false }); onDone(); }} />
+            <TextAction label="Remove from batch" onPress={() => { onPatch({ inclusionOverride: false }); onDone(); }} />
             <TextAction label="Done" onPress={() => {
               const parsed = Math.round(Number(amountText) * 100);
               const validAmount = Number.isSafeInteger(parsed) && parsed > 0 && /^\d+(?:\.\d{1,2})?$/.test(amountText.trim());

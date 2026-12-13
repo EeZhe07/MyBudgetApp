@@ -13,12 +13,12 @@ import FinanceHelper from './screens/FinanceHelper';
 import ImportTransactions from './screens/ImportTransactions';
 import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
 import * as SecureStore from 'expo-secure-store';
-import { draftsFromExtract, flagDuplicates, toReviewDrafts } from './lib/import-transactions';
+import { csvCell } from './lib/statement-files';
 import { buildCaptureMemory, findLedgerDuplicate, suggestForDraft } from './lib/capture-memory';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
-import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, localDay, netExpense, reimbursementIssue,
+import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, createLedgerLoader, localDay, netExpense, reimbursementIssue, repaymentBalance,
   paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
 import { postDueRules } from './lib/budget-recurring';
 import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
@@ -115,6 +115,7 @@ function BudgetApp() {
 
   const [storageStatus, setStorageStatus] = useState('loading');
   const [ledgerRevision, setLedgerRevision] = useState(null);
+  const ledgerLoader = useMemo(() => createLedgerLoader(budgetStore), []);
   const [recoveryDate, setRecoveryDate] = useState(null);
   const [drafts, setDrafts] = useState([]);
   const [transferMatches, setTransferMatches] = useState([]);
@@ -451,11 +452,10 @@ function BudgetApp() {
     return () => subscription.remove();
   }, []);
 
-  const loadData = async () => {
-    try {
-      const { data, revision } = await budgetStore.readSnapshot();
+  const loadData = () => ledgerLoader.load(
+    ({ data, revision, recoveryDate }) => {
       setLedgerRevision(revision);
-      setRecoveryDate(await budgetStore.recoveryInfo());
+      setRecoveryDate(recoveryDate);
       const loadedAssets = data.assets ?? [];
       setTransactions(data.transactions ?? []);
       setRecurringRules(data.recurringRules ?? []);
@@ -468,17 +468,19 @@ function BudgetApp() {
       lastUsedAssetId.current = lastAsset?.id ?? loadedAssets.find(asset => !asset.archived)?.id ?? null;
       setSelectedAssetId(lastUsedAssetId.current);
       setStorageStatus('ready');
-    } catch (error) {
-      setStorageStatus(error.message || 'Could not open the budget.');
-    }
-  };
+    },
+    error => setStorageStatus(error.message || 'Could not open the budget.'),
+  );
 
   // Capture the revision from this render, including in delayed dialog
   // callbacks. A successful ledger write advances it exactly once.
   const commitLedger = async operation => {
     try {
       const result = await operation(ledgerRevision);
-      if (result) setLedgerRevision(ledgerRevision + 1);
+      if (result) {
+        ledgerLoader.invalidate();
+        setLedgerRevision(ledgerRevision + 1);
+      }
       return result;
     } catch (error) {
       if (error.code === 'STALE_LEDGER') await loadData();
@@ -1012,11 +1014,29 @@ function BudgetApp() {
 
   const openRepayment = entry => {
     if (savingTransaction.current) return;
-    openNewTransaction(null, entry.assetId);
-    setType('income');
-    setSelectedCategory(categories.income.find(category => category.id === 'other') ?? categories.income[0] ?? null);
-    setReimbursementFor(entry.id);
-    setAmount(String(netExpense(entry, reimbursements.repaid)));
+    const { outstanding, available, scheduled } = repaymentBalance(entry, postedRepayments, reimbursements);
+    const add = () => {
+      openNewTransaction(null, entry.assetId);
+      setType('income');
+      setSelectedCategory(categories.income.find(category => category.id === 'other') ?? categories.income[0] ?? null);
+      setReimbursementFor(entry.id);
+      setAmount(String(available));
+    };
+    if (!scheduled) return add();
+    const next = linkedRepayments.filter(item => transactionDay(item.date) > reviewDay)
+      .sort((a, b) => transactionDay(a.date).localeCompare(transactionDay(b.date)))[0];
+    if (!next) return;
+    showAlert('Future repayment', money(outstanding) + ' is still unpaid. ' + money(scheduled) +
+      ' is already scheduled. You can review the ' + money(next.amount) + ' repayment for ' +
+      dateLabel(transactionDay(next.date)) + ' and move it to today.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Review for today', onPress: () => {
+        openEditTransactionModal(next);
+        setTransactionDate(reviewDay);
+        setTransactionTime(new Date().toTimeString().slice(0, 5));
+      } },
+      ...(available > 0 ? [{ text: 'Add ' + money(available), onPress: add }] : []),
+    ]);
   };
 
   const openSchedule = rule => {
@@ -1204,6 +1224,7 @@ function BudgetApp() {
     savingTransaction.current = true;
     try {
       const { data, revision } = await budgetStore.deleteTransaction(target);
+      ledgerLoader.invalidate();
       setLedgerRevision(revision);
       setAssets(data.assets);
       setTransactions(data.transactions);
@@ -1459,8 +1480,7 @@ function BudgetApp() {
     } },
   ]);
 
-  const remainingForRepayment = entry => cents(netExpense(entry, reimbursements.repaid) +
-    (editedEntry?.reimbursementFor === entry.id ? Math.abs(editedEntry.amount) : 0));
+  const remainingForRepayment = entry => repaymentBalance(entry, postedRepayments, reimbursements, editedEntry).available;
   const reimbursementExpenses = type === 'income' && modalVisible && !ruleDraft ? transactions
     .filter(entry => entry.type === 'expense' && entry.reimbursable &&
       entry.id !== editingId && (entry.id === reimbursementFor || remainingForRepayment(entry) > 0) &&
@@ -1553,16 +1573,15 @@ function BudgetApp() {
     }
     try {
       const headers = ['Date', 'Time', 'Type', 'Category', 'Amount', 'From or account', 'To', 'Note'];
-      const quote = value => '"' + String(value ?? '').replaceAll('"', '""') + '"';
       const rows = transactions.map(entry => {
         const category = categories[entry.type]?.find(item => item.id === entry.categoryId);
         const typeLabel = { opening: 'Opening balance', adjustment: 'Balance adjustment', goal_deposit: 'Goal deposit' }[entry.subType] ?? entry.type;
         const time = entry.date.includes('T') ? new Date(entry.date).toTimeString().slice(0, 5) : '';
-        return [transactionDay(entry.date), time, typeLabel, categoryLabel(category, entry.categoryId), entry.amount.toFixed(2),
+        return [transactionDay(entry.date), time, typeLabel, categoryLabel(category, entry.categoryId), entry.amount,
           entry.assetName, entry.toAssetName ?? entry.goalName, entry.title];
       });
       const uri = FileSystem.cacheDirectory + 'mybudget-transactions.csv';
-      const csv = [headers, ...rows].map(row => row.map(quote).join(',')).join('\r\n');
+      const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
       await FileSystem.writeAsStringAsync(uri, csv, { encoding: 'utf8' });
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: 'Share transactions' });
@@ -1741,10 +1760,11 @@ function BudgetApp() {
           {currentPage === 'transaction_detail' && activeTransaction && (
             <Receipt key={activeTransaction.id} entry={activeTransaction} categories={categories}
               goalName={goals.find(goal => goal.id === activeTransaction.goalId)?.title ?? activeTransaction.goalName}
-              originalExpense={originalExpense} repayments={linkedRepayments}
+              originalExpense={originalExpense} repayments={linkedRepayments} reviewDay={reviewDay}
               netCost={netExpense(activeTransaction, postedRepayments.repaid)}
               onOpenRelated={entry => openReceipt(entry, receiptBack)}
-              onAddRepayment={hasAccounts && activeTransaction.reimbursable && netExpense(activeTransaction, reimbursements.repaid) > 0
+              onAddRepayment={hasAccounts && activeTransaction.reimbursable && transactionDay(activeTransaction.date) <= reviewDay &&
+                netExpense(activeTransaction, postedRepayments.repaid) > 0
                 ? () => openRepayment(activeTransaction) : undefined}
               backLabel={{ activity: 'Records', budget: 'Budget', asset_detail: activeAsset?.name, goal_detail: activeGoal?.title }[receiptBack] ?? 'Home'}
               onBack={() => setCurrentPage(receiptBack)} onMenu={() => receiptMenu(activeTransaction)}

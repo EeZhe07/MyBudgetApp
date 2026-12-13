@@ -48,6 +48,17 @@ test('legacy records without optional account or goal references remain valid', 
   assert.doesNotThrow(() => validateRestoredLedger(data));
 });
 
+test('restore rejects transfer-only movements disguised as income or expenses', () => {
+  const data = base();
+  data.assets.push({ id: 2, name: 'Bank', balance: 10 });
+  for (const type of ['expense', 'income']) {
+    for (const subType of ['internal', 'opening', 'adjustment', 'goal_deposit']) {
+      const item = { id: 1, type, subType, amount: 10, date: '2026-12-01', assetId: 1, toAssetId: 2, goalId: 5 };
+      assert.throws(() => validateRestoredLedger({ ...data, transactions: [item] }), /transfer subtype/);
+    }
+  }
+});
+
 test('reconcile complete opening records including imported rows with a null destination', () => {
   const data = base();
   data.assets[0].openingAmount = 30;

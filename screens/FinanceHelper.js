@@ -10,8 +10,9 @@ import { Text, TextInput } from './PocketText';
 import { money, PocketIcon, pocket, TextAction } from './budgetUi';
 import { helperText, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper';
 import { withHelperWriteLock } from '../lib/helper-write';
-import { draftsFromExtract, flagDuplicates, toReviewDrafts } from '../lib/import-transactions';
+import { draftsFromExtract, toReviewDrafts } from '../lib/import-transactions';
 import ImportReview from './ImportReview';
+import { isExcelStatement } from '../lib/statement-files';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { aiImageSize } from '../lib/ai-image';
 
@@ -268,8 +269,8 @@ export default function FinanceHelper(props) {
       });
       if (!file.canceled && file.assets?.length) {
         const asset = file.assets[0];
-        if (/\.xlsx?$/i.test(asset.name) || /excel|spreadsheet|officedocument/i.test(asset.mimeType ?? '')) {
-          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri, size: asset.size });
+        if (isExcelStatement(asset)) {
+          setAttachment({ kind: 'excel', name: asset.name, uri: asset.uri, mimeType: asset.mimeType, size: asset.size });
         } else {
           setAttachment({ kind: /\.xml$/i.test(asset.name) || /xml/i.test(asset.mimeType ?? '') ? 'xml' : 'csv', name: asset.name, uri: asset.uri, mimeType: asset.mimeType, size: asset.size });
         }
@@ -305,7 +306,7 @@ export default function FinanceHelper(props) {
             'Tiada transaksi boleh digunakan dalam imej ini.', '该图片中没有可用的交易。') });
           return;
         }
-        setReview({ rows: flagDuplicates(drafts, latest.current.transactions),
+        setReview({ rows: drafts,
           title: tr('Review attachment', 'Semak lampiran', '确认附件'), sourceLabel: result.omittedCount
             ? `${trimmed.name} · ${result.omittedCount} rows omitted; check the original file` : trimmed.name });
       } else {
@@ -451,7 +452,7 @@ export default function FinanceHelper(props) {
         </View>
       </View>
       {review && <ImportReview visible title={review.title} sourceLabel={review.sourceLabel}
-        rows={review.rows} assets={props.assets} categories={props.categories}
+        rows={review.rows} assets={props.assets} categories={props.categories} transactions={props.transactions}
         defaultAccountId={props.defaultAccountId}
         onImport={async entries => { const saved = await saveReviewBatch(entries); setReview(null); return saved; }}
         onClose={() => { setReview(null); history.current = []; }} />}
