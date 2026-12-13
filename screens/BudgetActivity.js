@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import { filterActivity, filterValues, periodTotals } from '../lib/budget-insights';
-import { localDay, reimbursementTotals } from '../lib/budget-store';
+import { localDay, reimbursementTotals, transactionDay } from '../lib/budget-store';
 import { FilterPicker } from './BudgetPickers';
 import MonthCalendar from './MonthCalendar';
 import { EmptyState, LedgerGroup, MoneyText, PageHeader, PocketIcon, TextAction, categoryLabel, groupTransactions, pocket, pocketLayout } from './budgetUi';
@@ -15,7 +15,9 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
   const selectedCategories = filterValues(category);
   const selectedTypes = filterValues(type);
   const drilldown = filters.from !== 'home' && typeof type === 'string';
-  const reimbursements = useMemo(() => reimbursementTotals(transactions), [transactions]);
+  const today = localDay(new Date());
+  const postedTransactions = useMemo(() => transactions.filter(entry => transactionDay(entry.date) <= today), [transactions, today]);
+  const reimbursements = useMemo(() => reimbursementTotals(postedTransactions), [postedTransactions]);
   const categoryOptions = [
     { id: null, label: 'All categories' },
     ...[...new Map([...categories.expense, ...categories.income].map(item => [item.id, { id: item.id, label: categoryLabel(item) }])).values()],
@@ -23,16 +25,16 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
     { id: 'uncategorized', label: 'Uncategorized' },
   ].filter((item, index, list) => list.findIndex(option => option.id === item.id) === index);
   const accountOptions = [{ id: null, label: 'All accounts' }, ...accounts.map(item => ({ id: item.id, label: item.name }))];
-  const groups = useMemo(() => groupTransactions(filterActivity(transactions, filters, entry =>
+  const groups = useMemo(() => groupTransactions(filterActivity(drilldown ? postedTransactions : transactions, filters, entry =>
     categoryLabel(categories[entry.type]?.find(item => item.id === entry.categoryId), entry.categoryId))
     .filter(entry => !drilldown || type !== 'income' || !reimbursements.payments.has(entry.id))),
-  [transactions, filters, categories, drilldown, type, reimbursements]);
-  const today = localDay(new Date());
+  [transactions, postedTransactions, filters, categories, drilldown, type, reimbursements]);
   const filtered = Boolean(query.trim() || selectedAccounts.length || selectedCategories.length || selectedTypes.length);
   const selected = period === 'monthly' && !query.trim() && filters.day !== 'all' ? filters.day : null;
   const shownGroups = selected ? groups.filter(([day]) => day === selected) : groups;
-  const monthly = periodTotals(transactions, 'monthly', date, reimbursements);
-  const dayTotals = new Map(groups.map(([day, entries]) => [day, periodTotals(entries, 'monthly', date, reimbursements)]));
+  const monthly = periodTotals(postedTransactions, 'monthly', date, reimbursements);
+  const dayTotals = new Map(groups.filter(([day]) => day <= today)
+    .map(([day, entries]) => [day, periodTotals(entries, 'monthly', date, reimbursements)]));
   const title = drilldown ? (categoryOptions.find(item => item.id === category)?.label || 'Records') : 'Records';
   const toggle = (field, id) => {
     const values = filterValues(filters[field]);
@@ -107,6 +109,7 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
           description={filtered ? 'Try changing the search or filters.' : undefined} />}
         renderItem={({ item: [day, entries] }) => (
           <View style={[pocketLayout.card, styles.ledger]}>
+            {day > today && <Text style={styles.futureLabel}>Future dated activity</Text>}
             <LedgerGroup entries={entries} day={day} categories={categories} accountId={selectedAccounts.length === 1 ? selectedAccounts[0] : undefined}
               onOpen={onOpen} recordActions={recordActions} showTimes />
           </View>
@@ -156,6 +159,7 @@ const styles = StyleSheet.create({
   chipLabel: { fontSize: 14, fontWeight: '600', color: pocket.action, flexShrink: 1 },
   period: { fontSize: 14, color: pocket.muted },
   ledger: { paddingHorizontal: 12, paddingBottom: 2 },
+  futureLabel: { color: pocket.action, fontSize: 12, fontWeight: '700', paddingTop: 10, paddingHorizontal: 12 },
   totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12, backgroundColor: pocket.peach },
   metric: { flexGrow: 1, gap: 3 },
   out: { fontSize: 17, color: pocket.danger },

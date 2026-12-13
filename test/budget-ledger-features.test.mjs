@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { filterActivity, periodTotals } from '../lib/budget-insights.js';
 import { nextRecurringDay, postDueRules, upcomingReminders } from '../lib/budget-recurring.js';
-import { applyLedgerChange, reimbursementIssue, widgetTotals } from '../lib/budget-store.js';
+import { applyLedgerChange, reimbursementIssue, reimbursementTotals, repaymentBalance, widgetTotals } from '../lib/budget-store.js';
 
 const meal = {
   id: 1, date: '2026-11-25', title: 'Dinner', merchant: 'Little Cafe', note: 'Group meal',
@@ -21,12 +21,27 @@ test('repayments reduce the purchase period spending and recognize cash on the d
   const laterPeriod = periodTotals(entries, 'monthly', december);
   assert.deepEqual([laterPeriod.expense, laterPeriod.income, laterPeriod.cashFlow], [0, 100, 130]);
   assert.deepEqual([...laterPeriod.incomeCategories], [['salary', 100]]);
-  assert.deepEqual(widgetTotals({ transactions: entries }, november), { totalExpense: 10, monthExpense: 10, monthlyBudget: 0 });
+  // As of November the December repayment has not arrived yet.
+  assert.deepEqual(widgetTotals({ transactions: entries }, november), { totalExpense: 40, monthExpense: 40, monthlyBudget: 0 });
   assert.equal(periodTotals([meal], 'monthly', november).expense, 40);
   const assets = [{ id: 'tng', balance: 100 }];
   const paid = applyLedgerChange(assets, [], null, meal);
   assert.equal(paid.assets[0].balance, 60);
   assert.equal(applyLedgerChange(paid.assets, [], null, repayment).assets[0].balance, 90);
+});
+
+test('future repayments leave a visible balance and can move to today without double credit', () => {
+  const posted = { ...repayment, id: 5, amount: 10, date: '2026-11-26' };
+  const today = reimbursementTotals([meal, posted]);
+  const all = reimbursementTotals([meal, posted, repayment]);
+  assert.deepEqual(repaymentBalance(meal, today, all), { outstanding: 30, scheduled: 30, available: 0 });
+  assert.deepEqual(repaymentBalance(meal, today, all, repayment), { outstanding: 30, scheduled: 0, available: 30 });
+  assert.deepEqual(repaymentBalance(meal, today, all, posted), { outstanding: 40, scheduled: 30, available: 10 });
+  const early = { ...repayment, date: '2026-11-27' };
+  assert.equal(reimbursementIssue(early, [meal, posted, repayment]), null);
+  assert.ok(reimbursementIssue({ ...early, id: 6 }, [meal, posted, repayment]));
+  const partial = reimbursementTotals([meal, posted, { ...repayment, amount: 20 }]);
+  assert.deepEqual(repaymentBalance(meal, today, partial), { outstanding: 30, scheduled: 20, available: 10 });
 });
 
 test('repayment edits check the other amounts, the purchase date and the original split flag', () => {
