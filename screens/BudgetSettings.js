@@ -19,6 +19,35 @@ function ActionRow({ icon, label, description, onPress, divided, expanded }) {
   );
 }
 
+function UpdateSection({ version, supported, enabled, latest, checking, message, onToggle, onCheck, onDownload }) {
+  const size = latest?.size ? Math.round(latest.size / 1048576) + ' MB · ' : '';
+  return (
+    <View style={styles.section}>
+      <SectionHeader title="App updates" />
+      <View style={[pocketLayout.card, styles.list]}>
+        <View style={styles.updateRow}>
+          <View style={styles.grow}>
+            <Text style={styles.rowTitle}>{supported ? 'Check for updates daily' : 'Version ' + (version ?? 'unknown')}</Text>
+            <Text style={styles.body}>{supported
+              ? 'Version ' + (version ?? 'unknown') + '. Asks GitHub once a day whether a newer version is out.'
+              : 'Test builds are installed from a computer, so they do not check for updates.'}</Text>
+          </View>
+          {supported && <Switch accessibilityLabel="Check for updates daily" value={enabled} onValueChange={onToggle}
+            trackColor={{ false: '#D8CBBD', true: '#8FBAB1' }} thumbColor={enabled ? pocket.action : pocket.white} />}
+        </View>
+        {supported && latest && <ActionRow icon="download" label={'Download version ' + latest.version}
+          description={size + 'Opens in your browser. Install it over this app and your records stay.'} onPress={onDownload} divided />}
+        {supported && (
+          <View style={[styles.updateFooter, styles.divider]}>
+            {message ? <Text style={styles.body}>{message}</Text> : null}
+            <TextAction icon="refresh" label={checking ? 'Checking…' : 'Check now'} onPress={checking ? undefined : onCheck} />
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
 const formatTime = time => new Date(time).toLocaleString('en-MY');
 
 function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveKey, address, health, onTest, onSave }) {
@@ -103,7 +132,7 @@ export function captureHealth(capture, enabledCount) {
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
   onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
-  onInbox, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules,
+  onInbox, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, update,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
@@ -240,6 +269,8 @@ export default function BudgetSettings({
         </View>
       </View>
 
+      {update && <UpdateSection {...update} />}
+
       <Text style={styles.footer}>Android also backs up your budget to your Google account and restores it when you reinstall the app or set up a new phone (turn on Backup by Google in Android settings). Your ILMU key is not included. Export a backup to keep a copy you can restore any time.</Text>
       <View style={styles.credits}><TextAction label="Icon licenses" onPress={() => Alert.alert('Icon licenses', lucideLicense)} /></View>
     </ScrollView>
@@ -274,6 +305,8 @@ const styles = StyleSheet.create({
   segmentTextActive: { color: pocket.action },
   input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, paddingHorizontal: 12,
     color: pocket.ink, backgroundColor: pocket.white, fontSize: 14 },
+  updateRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, paddingVertical: 10 },
+  updateFooter: { paddingVertical: 8, gap: 2 },
   notice: { paddingLeft: 12, paddingVertical: 8, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },
   footer: { textAlign: 'center', color: pocket.muted, fontSize: 12, marginTop: 4 },
   credits: { alignItems: 'center' },

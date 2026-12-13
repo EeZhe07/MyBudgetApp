@@ -13,6 +13,7 @@ import FinanceHelper from './screens/FinanceHelper';
 import ImportTransactions from './screens/ImportTransactions';
 import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
 import * as SecureStore from 'expo-secure-store';
+import * as Application from 'expo-application';
 import { csvCell } from './lib/statement-files';
 import { buildCaptureMemory, findLedgerDuplicate, suggestForDraft } from './lib/capture-memory';
 import { InfoWidget } from './widgets/InfoWidget';
@@ -28,6 +29,7 @@ import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppeara
 import { iconCatalog } from './assets/lucide-icons';
 import { exportBudgetBackup, restoreBudgetBackup, saveGoalPicture } from './lib/budget-backup';
 import BudgetSettings from './screens/BudgetSettings';
+import { checkForUpdate } from './lib/app-update';
 import { Text, TextInput } from './screens/PocketText';
 import BudgetAssets from './screens/BudgetAssets';
 import BudgetStats from './screens/BudgetStats';
@@ -129,6 +131,9 @@ function BudgetApp() {
   const [draftId, setDraftId] = useState(null);
   const [captureStatus, setCaptureStatus] = useState(null);
   const [aiCaptureError, setAiCaptureError] = useState(null);
+  const [appUpdate, setAppUpdate] = useState({ enabled: true, latest: null, checking: false, message: '' });
+  const updateChecks = useRef(true);
+  const checkingUpdate = useRef(false);
   const [captureError, setCaptureError] = useState(false);
   const savingTransaction = useRef(false);
   const refreshingCapture = useRef(null);
@@ -588,6 +593,51 @@ function BudgetApp() {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => { current = false; subscription.remove(); };
   }, [storageStatus, recurringRules, assets, viewingRecurring]);
+
+  // Releases come from GitHub (see .github/workflows/release.yml). Test builds are installed from a computer instead.
+  const appVersion = Application.nativeApplicationVersion;
+  const updatesSupported = Platform.OS === 'android' && !__DEV__ && !String(Application.applicationId ?? '').endsWith('.test');
+  const updateStorage = useMemo(() => ({
+    read: async () => JSON.parse(await AsyncStorage.getItem('app-update') ?? 'null'),
+    write: value => AsyncStorage.setItem('app-update', JSON.stringify(value)),
+  }), []);
+  const runUpdateCheck = async (force = false) => {
+    if (!updatesSupported || checkingUpdate.current) return;
+    checkingUpdate.current = true;
+    setAppUpdate(state => ({ ...state, checking: true, message: force ? '' : state.message }));
+    try {
+      const { latest } = await checkForUpdate({ currentVersion: appVersion, storage: updateStorage, force });
+      setAppUpdate(state => ({ ...state, latest, message: force && !latest ? 'You have the latest version.' : '' }));
+    } catch (error) {
+      // The daily check stays quiet when offline; only a check you asked for says why it failed.
+      if (force) setAppUpdate(state => ({ ...state, message: 'Could not check for updates: ' + error.message }));
+    } finally {
+      checkingUpdate.current = false;
+      setAppUpdate(state => ({ ...state, checking: false }));
+    }
+  };
+  useEffect(() => {
+    if (storageStatus !== 'ready' || !updatesSupported) return;
+    let current = true;
+    const check = () => { if (current && updateChecks.current) runUpdateCheck(); };
+    AsyncStorage.getItem('update-checks').then(value => {
+      updateChecks.current = value !== 'off';
+      if (current) setAppUpdate(state => ({ ...state, enabled: updateChecks.current }));
+    }).catch(() => {}).finally(check);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => { current = false; subscription.remove(); };
+  }, [storageStatus]);
+  const toggleUpdateChecks = enabled => {
+    updateChecks.current = enabled;
+    setAppUpdate(state => ({ ...state, enabled, latest: enabled ? state.latest : null, message: '' }));
+    AsyncStorage.setItem('update-checks', enabled ? 'on' : 'off').catch(() => {});
+    if (enabled) runUpdateCheck();
+  };
+  const downloadUpdate = () => {
+    if (!appUpdate.latest) return;
+    Linking.openURL(appUpdate.latest.url).catch(() =>
+      showAlert('Could not open the download', 'Open github.com/EeZhe07/MyBudgetApp/releases in your browser to download version ' + appUpdate.latest.version + '.'));
+  };
 
   const refreshCapture = () => {
     if (!tngCapture) return;
@@ -1642,6 +1692,9 @@ function BudgetApp() {
       onExportCsv={exportToCSV}
       onImport={() => setImportPageVisible(true)}
       onSchedules={() => setCurrentPage('recurring')}
+      update={{ version: appVersion, supported: updatesSupported, enabled: appUpdate.enabled, latest: appUpdate.latest,
+        checking: appUpdate.checking, message: appUpdate.message, onToggle: toggleUpdateChecks,
+        onCheck: () => runUpdateCheck(true), onDownload: downloadUpdate }}
     />
   );
 
@@ -1691,6 +1744,7 @@ function BudgetApp() {
                 onTransaction={openReceipt} recordActions={recordActions}
                 onGoals={() => setCurrentPage('goals')}
                 onAddAccount={openNewAccount} onRestore={restoreBackup}
+                update={appUpdate.enabled ? appUpdate.latest : null} onUpdate={downloadUpdate}
               />
             </View>
           )}
