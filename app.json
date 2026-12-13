@@ -45,6 +45,7 @@
     "plugins": [
       "./plugins/helper-loopback",
       "./plugins/android-backup",
+      "./plugins/release-signing",
       [
         "react-native-android-widget",
         {
