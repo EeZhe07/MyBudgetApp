@@ -56,7 +56,28 @@ jobs:
             if [ -z "${!name}" ]; then echo "::error::Repository secret MYBUDGET_$name is not set"; missing=1; fi
           done
           if [ -z "$CERT_SHA256" ]; then echo "::error::Repository variable MYBUDGET_CERT_SHA256 is not set"; missing=1; fi
-          exit $missing
+          [ "$missing" = 0 ] || exit 1
+          expected="$(printf '%s' "$CERT_SHA256" | sed -E 's/^[[:space:]]*SHA-?256:?//I' | tr -d ': \r\n\t' | tr 'A-F' 'a-f')"
+          if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Repository variable MYBUDGET_CERT_SHA256 is not a SHA-256 fingerprint (it should look like AB:CD:… with 32 pairs). Set it from: keytool -list -v -keystore mybudget-release.jks -alias mybudget"
+            exit 1
+          fi
+
+          # Open the key now, so a wrong password, alias or fingerprint fails in a minute, not after the build.
+          keystore="$RUNNER_TEMP/check.jks"
+          printf '%s' "$KEYSTORE" | tr -d ' \r\n\t' | base64 -d > "$keystore" || {
+            echo "::error::MYBUDGET_KEYSTORE_BASE64 is not valid base64 of the key file"; rm -f "$keystore"; exit 1; }
+          if ! keytool -list -v -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > key.txt 2>&1; then
+            echo "::error::Could not open the key with MYBUDGET_KEYSTORE_PASSWORD and alias '$KEY_ALIAS'"
+            grep -m1 '^keytool error' key.txt || true; rm -f "$keystore" key.txt; exit 1
+          fi
+          actual="$(grep -m1 -E '^[[:space:]]*SHA256:' key.txt | sed -E 's/^[[:space:]]*SHA256:[[:space:]]*//' | tr -d ': \r' | tr 'A-F' 'a-f')"
+          rm -f "$keystore" key.txt
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The key's fingerprint $actual does not match MYBUDGET_CERT_SHA256 ($expected)"
+            exit 1
+          fi
+          echo "Release key opens and matches MYBUDGET_CERT_SHA256."
 
       - uses: actions/setup-node@v4
         with:
@@ -86,7 +107,7 @@ jobs:
           MYBUDGET_KEY_PASSWORD: ${{ secrets.MYBUDGET_KEY_PASSWORD }}
         run: |
           export MYBUDGET_KEYSTORE="$RUNNER_TEMP/release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$MYBUDGET_KEYSTORE"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$MYBUDGET_KEYSTORE"
           ./gradlew app:assembleRelease --no-daemon \
             -PreactNativeArchitectures=arm64-v8a \
             "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
@@ -103,7 +124,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           "$apksigner" verify --print-certs "$apk" | tee certs.txt
           actual="$(grep -m1 'certificate SHA-256 digest' certs.txt | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')"
-          expected="$(printf '%s' "$CERT_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')"
+          expected="$(printf '%s' "$CERT_SHA256" | sed -E 's/^[[:space:]]*SHA-?256:?//I' | tr -d ': \r\n\t' | tr 'A-F' 'a-f')"
           if [ "$actual" != "$expected" ]; then
             echo "::error::The APK is signed with $actual, not the release key $expected"
             exit 1
