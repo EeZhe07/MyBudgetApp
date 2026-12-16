@@ -40,7 +40,7 @@ export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
 export default function BudgetHome({
   month, spending, income, cashFlow, budget, allowance, drafts, groups, categories, hasAccounts,
   onMonth, onBudget, onActivity, onInbox, onRecord, onTransaction, recordActions,
-  onGoals, onAddAccount, onRestore, reviews = [], onReport,
+  onGoals, onAddAccount, onRestore, reviews = [], onReport, update, onUpdate,
 }) {
   const current = localDay(month).slice(0, 7) === localDay(new Date()).slice(0, 7);
   const monthLabel = month.toLocaleDateString('en-MY', { month: 'long', ...(current ? {} : { year: 'numeric' }) });
@@ -123,6 +123,7 @@ export default function BudgetHome({
 
         {reviews.map(({ period }) => <TextAction key={period} icon="chart" label={period === 'weekly' ?
           'Your weekly spending review is ready' : 'Your monthly spending review is ready'} onPress={() => onReport(period)} />)}
+        {update && <TextAction icon="download" label={'Version ' + update.version + ' is available · Download'} onPress={onUpdate} />}
         {drafts > 0 && (
           <TouchableOpacity accessibilityRole="button" onPress={onInbox} style={styles.inbox}>
             <PocketIcon name="receipt" color={pocket.action} />

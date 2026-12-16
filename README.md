@@ -99,7 +99,9 @@ flowchart LR
 
 ## Run it on Android
 
-The preview APK supports ARM64 and ARMv7 Android phones. On first install, Android may ask you to allow installation from your browser. The named local phone build is `dist/MyBudgetApp-Latest-Android-Phone.apk`. It installs as **MyBudgetApp** alongside the original app. Build outputs live outside Git. For a fresh checkout, follow the development instructions below.
+Download the latest **MyBudget-v….apk** from [Releases](https://github.com/EeZhe07/MyBudgetApp/releases) on an ARM64 Android phone and open it. Android asks once to allow installs from your browser. The app checks for a newer release once a day (**Settings → App updates**), and installing the new APK over the old one keeps your records.
+
+To build it yourself, follow the development instructions below. Test builds install as a separate app (`com.shingyeeang.mybudgetapp.test`) with their own data.
 
 <details>
 <summary><strong>Connect the free-form AI helper over USB</strong></summary>
@@ -192,5 +194,45 @@ java --class-path "$classes;$stdlib" test/TngParserCheck.java
 ```
 
 The fixture script writes fictional JSON backups to `.expo/redesign-review/fixtures`. Restore them on **MyBudgetApp**. Use the synthetic replay for payment drafts, which are cleared when a backup replaces the ledger.
+
+</details>
+
+<details>
+<summary><strong>Publish a release</strong></summary>
+
+Pushing a tag such as `v1.2.0` runs [release.yml](.github/workflows/release.yml). It runs the tests, builds an ARM64 APK of the real app (`com.shingyeeang.mybudgetapp`) signed with the release key, checks the signature and publishes **MyBudget-v1.2.0.apk** as a GitHub Release. The version comes from the tag; Android's version code is derived from it (1.2.0 → 10200), so every release needs a higher version. Minor and patch numbers go up to 99.
+
+**One-time setup.** Create the release key outside the checkout. `keytool` asks for a password: use a long one and save the file and password in your password manager. Every update must be signed with this key, so if it is lost, the app can only be reinstalled from a backup, not updated.
+
+```powershell
+keytool -genkeypair -v -storetype PKCS12 -keystore "$HOME\mybudget-release.jks" -alias mybudget -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=MyBudget"
+```
+
+Store it as repository secrets with the [GitHub CLI](https://cli.github.com/). The two password commands prompt for the value; both are the password you chose, because a PKCS12 key shares its store's password.
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\mybudget-release.jks")) | gh secret set MYBUDGET_KEYSTORE_BASE64
+gh secret set MYBUDGET_KEYSTORE_PASSWORD
+gh secret set MYBUDGET_KEY_PASSWORD
+gh secret set MYBUDGET_KEY_ALIAS --body mybudget
+```
+
+Then save the certificate's SHA-256 fingerprint as a repository variable. The workflow refuses to publish an APK signed with any other key.
+
+```powershell
+keytool -list -v -keystore "$HOME\mybudget-release.jks" -alias mybudget | Select-String 'SHA256:'
+gh variable set MYBUDGET_CERT_SHA256 --body "<the SHA256 value>"
+```
+
+To check the setup without publishing, open **Actions → release → Run workflow**; the APK is kept as a workflow artifact for 7 days.
+
+**Release.** From an up-to-date `main`:
+
+```powershell
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+A local release build of the real app reads the key from `MYBUDGET_KEYSTORE`, `MYBUDGET_KEYSTORE_PASSWORD`, `MYBUDGET_KEY_ALIAS` and `MYBUDGET_KEY_PASSWORD` and stops with an error when they are missing. Test builds (`MYBUDGETAPP_TEST_BUILD=1`) keep the debug key and never check for updates.
 
 </details>
