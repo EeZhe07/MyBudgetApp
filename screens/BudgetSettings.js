@@ -122,6 +122,36 @@ function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveK
   );
 }
 
+// Transfer alerts name who received the money: your own name means a move between your
+// accounts, anyone else means a payment.
+function OwnNamesRow({ value, onSave }) {
+  const [draft, setDraft] = useState(null);
+  return (
+    <View style={[styles.sourceRow, styles.divider, styles.ownNames]}>
+      <View style={styles.grow}>
+        <Text style={styles.rowTitle}>Your name on transfers</Text>
+        {draft == null ? (
+          <>
+            <Text style={styles.body}>{value
+              ? value + '. Transfers to this name ask which of your accounts received the money; transfers to anyone else are payments.'
+              : 'Add your name as banks print it, so transfers to other people become payments you can accept straight away.'}</Text>
+            <TextAction label={value ? 'Change' : 'Add name'} onPress={() => setDraft(value ?? '')} />
+          </>
+        ) : (
+          <>
+            <TextInput accessibilityLabel="Your name on transfers" value={draft} onChangeText={setDraft} autoCapitalize="characters"
+              autoCorrect={false} style={styles.input} placeholder="Your full name. Separate other spellings with commas." />
+            <View style={styles.row}>
+              <TextAction label="Save" onPress={() => { onSave(draft); setDraft(null); }} />
+              <TextAction label="Cancel" onPress={() => setDraft(null)} />
+            </View>
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
 export function captureHealth(capture, enabledCount) {
   if (!capture?.granted) return { label: 'Android permission needed', warn: true };
   if (capture.connected === false) return { label: 'Access granted, but Android is not sending alerts', warn: true };
@@ -132,7 +162,7 @@ export function captureHealth(capture, enabledCount) {
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
   onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
-  onInbox, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, update,
+  onInbox, ownNames, onOwnNames, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, update,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
@@ -218,6 +248,7 @@ export default function BudgetSettings({
                     </View>
                   );
                 })}
+                {onOwnNames && <OwnNamesRow value={ownNames} onSave={onOwnNames} />}
                 {typeof capture.aiEnabled === 'boolean' && <View style={[styles.sourceRow, styles.divider]}>
                   <View style={styles.grow}>
                     <Text style={styles.rowTitle}>AI for unfamiliar alerts</Text>
@@ -294,6 +325,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between', paddingHorizontal: 12, gap: 8 },
   permissionText: { flex: 1, color: pocket.action, fontWeight: '700', fontSize: 14 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', minHeight: 49, paddingLeft: 12, paddingVertical: 4, gap: 8 },
+  ownNames: { paddingRight: 12, paddingVertical: 10 },
   error: { padding: 14, gap: 4 },
   warn: { color: '#A4462F' },
   helperCard: { paddingVertical: 14, gap: 6 },
