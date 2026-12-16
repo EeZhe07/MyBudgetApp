@@ -297,7 +297,8 @@ function ScheduleOptions({ label, value, options, onSelect }) {
 function draftRoute(draft, suggestion) {
   const account = suggestion.account?.name;
   if (draft.type === 'incoming_transfer') return ['Choose where this money came from', account ? 'To ' + account : 'Choose receiving account'];
-  if (draft.type === 'transfer') return [account ?? 'Choose an account', 'Choose where the money went'];
+  if (draft.type === 'transfer') return [account ?? 'Choose an account',
+    draft.sentMoneyUse === 'transfer' ? 'Choose which account received it' : 'Choose where the money went'];
   return [account ?? (draft.type === 'income' ? 'Choose receiving account' : 'Choose an account'),
     suggestion.categoryName ?? 'Choose a category'];
 }
@@ -305,7 +306,7 @@ function draftRoute(draft, suggestion) {
 const noSuggestion = () => ({ account: null, category: null, categoryName: null });
 
 export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestion, duplicateOf = () => null, onSame,
-  onMatch, onReview, onDecline, onAccept, onClose }) {
+  onMatch, onReview, onDecline, onAccept, onSentMoneyUse, onClose }) {
   const pending = new Set(drafts.map(draft => draft.id));
   return (
     <PocketSheet title="Payment inbox" onClose={onClose}>
@@ -344,6 +345,19 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
               <Text style={styles.draftAmount}>{money(draft.amountSen / 100)}</Text>
             </View>
             <Text style={styles.draftRoute}>{draftRoute(draft, suggestion).join('  ·  ')}</Text>
+            {'sentMoneyUse' in draft && onSentMoneyUse && (
+              <View style={styles.choices} accessibilityRole="radiogroup" accessibilityLabel="Where did the money go?">
+                {sentMoneyUses.filter(([use]) => use !== 'split').map(([use, label]) => {
+                  const active = draft.sentMoneyUse === use;
+                  return (
+                    <TouchableOpacity key={use} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }}
+                      disabled={disabled} style={[styles.choice, active && styles.accountActive]} onPress={() => onSentMoneyUse(draft, use)}>
+                      <Text style={[styles.accountText, active && styles.action]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
             {suggestion.rememberedCategory && !duplicate && <Text style={styles.muted}>Category from your last payment here</Text>}
             {duplicate && <Text style={styles.draftWarn}>
               Looks like you already recorded this: {duplicate.title || 'a record'} ({duplicate.assetName}) at{' '}

@@ -12,7 +12,10 @@ internal object TngAlertParser {
   private val incomingTng = Regex(
     """$name has transferred RM\s*$amount to you[.!]?(?: Tap here to check the transaction details\.)?"""
   )
-  private val goPlus = Regex("""\bGO\s*\+""", RegexOption.IGNORE_CASE)
+  // Touch 'n Go titles other outgoing transfers differently ("Transfer Successful" and the like);
+  // the body must still be the exact "You have successfully transferred RM… to NAME." sentence.
+  private val tngTransferTitle = Regex("""\btransfer\b.*\bsuccess(?:ful(?:ly)?)?\b""", RegexOption.IGNORE_CASE)
+  private val goPlus =Regex("""\bGO\s*\+""", RegexOption.IGNORE_CASE)
   private val cashMovement = Regex("""\bcash(?:ed)?[-\s]+(?:in|out)\b""", RegexOption.IGNORE_CASE)
   private val paid = Regex("""You have successfully paid RM\s*$amount(?: to $name)?[.!]?""")
   private val alipayPaid = Regex("""You have paid RM\s*$amount at ([\p{L}\p{M}0-9 .’'&()-]{1,120})""")
@@ -111,6 +114,7 @@ internal object TngAlertParser {
         samplePurchase.matchEntire(body)
       }
       title == "DuitNow Transfer is successful!" ||
+        (source == "tng" && tngTransferTitle.containsMatchIn(title)) ||
         (source != "tng" && title.trimEnd('.', '!').equals("Transfer successful", ignoreCase = true)) -> {
         type = "transfer"
         bankTransfer.matchEntire(body)

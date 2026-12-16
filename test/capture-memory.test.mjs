@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createBudgetStore } from '../lib/budget-store.js';
-import { buildCaptureMemory, findLedgerDuplicate, merchantKey, merchantMatch, suggestForDraft } from '../lib/capture-memory.js';
+import { buildCaptureMemory, findLedgerDuplicate, merchantKey, merchantMatch, ownNameKeys, sentMoneyUseFor, suggestForDraft } from '../lib/capture-memory.js';
 
 const categories = {
   expense: [{ id: 'food', name: 'Food' }, { id: 'transport', name: 'Transport' }, { id: 'other', name: 'Other' }],
@@ -117,4 +117,37 @@ test('linking an alert to a typed-in payment keeps the record and balances and c
   assert.deepEqual((await store.pendingDrafts()).map(item => item.id), ['cap-2']);
   assert.equal(await store.linkDraftToTransaction('cap-2', 7), null, 'a linked record is not linked twice');
   sql.close();
+});
+
+test('a transfer alert marked as a payment links to a typed-in expense', async () => {
+  const { db, sql } = fixture();
+  const store = createBudgetStore(async () => db, async () => []);
+  const typed = { id: 7, type: 'expense', amount: -18, assetId: 2, date: day.toISOString(), title: 'Dinner share', categoryId: 'food' };
+  await store.restore({ transactions: [typed], assets: [{ id: 2, name: 'TNG', balance: 42 }], goals: [], categories,
+    monthlyBudgets: {}, lastAsset: 2 });
+  await store.importDrafts([{ id: 'sent-1', source: 'tng', type: 'transfer', amountSen: 1800, merchant: 'TEST RECIPIENT', postedAt: day.getTime() }]);
+  assert.equal(await store.linkDraftToTransaction('sent-1', 7), null, 'a transfer alert alone is not an expense');
+  const linked = await store.linkDraftToTransaction('sent-1', 7, null, undefined, true);
+  assert.equal(linked.paymentDraftId, 'sent-1');
+  assert.equal(linked.merchant, 'TEST RECIPIENT');
+  assert.equal((await store.read()).assets[0].balance, 42);
+  sql.close();
+});
+
+test('an outgoing transfer to someone else is a payment, and one to your own name stays a transfer', () => {
+  const own = ownNameKeys('TAY EE ZHE, Ee Zhe Tay');
+  assert.deepEqual(own, ['ee tay zhe']);
+  const sent = merchant => ({ id: 'a', type: 'transfer', merchant, source: 'tng', amountSen: 1800, postedAt: day.getTime() });
+  assert.equal(sentMoneyUseFor(sent('TAY EE ZHE'), own), 'transfer');
+  assert.equal(sentMoneyUseFor(sent('Tay Ee-Zhe'), own), 'transfer');
+  assert.equal(sentMoneyUseFor(sent('TEST RECIPIENT'), own), 'expense');
+  // Without a recipient or your name the alert still asks, unless you chose on the card.
+  assert.equal(sentMoneyUseFor(sent(null), own), null);
+  assert.equal(sentMoneyUseFor(sent('TEST RECIPIENT'), []), null);
+  assert.equal(sentMoneyUseFor(sent(null), own, 'expense'), 'expense');
+  assert.equal(sentMoneyUseFor(sent('TEST RECIPIENT'), own, 'transfer'), 'transfer');
+  // Only outgoing transfer alerts are sorted this way.
+  assert.equal(sentMoneyUseFor({ ...sent('TEST RECIPIENT'), type: 'incoming_transfer' }, own), null);
+  assert.equal(sentMoneyUseFor({ ...sent('TEST RECIPIENT'), type: 'expense' }, own, 'transfer'), null);
+  assert.deepEqual(ownNameKeys(' , '), []);
 });

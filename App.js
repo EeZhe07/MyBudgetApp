@@ -15,7 +15,7 @@ import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl
 import * as SecureStore from 'expo-secure-store';
 import * as Application from 'expo-application';
 import { csvCell } from './lib/statement-files';
-import { buildCaptureMemory, findLedgerDuplicate, suggestForDraft } from './lib/capture-memory';
+import { buildCaptureMemory, findLedgerDuplicate, ownNameKeys, sentMoneyUseFor, suggestForDraft } from './lib/capture-memory';
 import { InfoWidget } from './widgets/InfoWidget';
 import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
@@ -124,6 +124,10 @@ function BudgetApp() {
   const [pairedTransfer, setPairedTransfer] = useState(null);
   const [receivedMoneySource, setReceivedMoneySource] = useState(null);
   const [sentMoneyUse, setSentMoneyUse] = useState(null);
+  // Your names as payment apps print them, and the "Paid someone" / "My other account" choice
+  // made on an inbox card before the alert is recorded.
+  const [ownNames, setOwnNames] = useState('');
+  const [draftUses, setDraftUses] = useState({});
   const [draftBusy, setDraftBusy] = useState(null);
   const resolvingDraft = useRef(false);
   const [paymentInboxVisible, setPaymentInboxVisible] = useState(false);
@@ -627,6 +631,14 @@ function BudgetApp() {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') check(); });
     return () => { current = false; subscription.remove(); };
   }, [storageStatus]);
+  useEffect(() => {
+    AsyncStorage.getItem('own-names').then(value => setOwnNames(value ?? '')).catch(() => {});
+  }, []);
+  const saveOwnNames = value => {
+    const next = value.split(/[,;\n]/).map(name => name.replace(/\s+/g, ' ').trim()).filter(Boolean).join(', ');
+    setOwnNames(next);
+    AsyncStorage.setItem('own-names', next).catch(() => {});
+  };
   const toggleUpdateChecks = enabled => {
     updateChecks.current = enabled;
     setAppUpdate(state => ({ ...state, enabled, latest: enabled ? state.latest : null, message: '' }));
@@ -807,6 +819,14 @@ function BudgetApp() {
     const category = remembered.category ?? (draft.source === 'tng' && draft.type === 'expense' ? draftCategory ?? null : null);
     return { ...remembered, account, category, categoryName: category ? categoryLabel(category) : null };
   };
+  // An outgoing transfer alert to someone else is a payment; one to your own name, or one you
+  // marked "My other account", stays a transfer that asks which account received it.
+  const ownNameKeyList = useMemo(() => ownNameKeys(ownNames), [ownNames]);
+  const inboxDraft = draft => {
+    const use = sentMoneyUseFor(draft, ownNameKeyList, draftUses[draft.id]);
+    return draft.type === 'transfer' ? { ...draft, type: use === 'expense' ? 'expense' : 'transfer', sentMoneyUse: use } : draft;
+  };
+  const inboxDrafts = drafts.map(inboxDraft);
   const draftDuplicate = draft => findLedgerDuplicate(draft, transactions, draftSuggestion(draft).account?.id ?? null);
   const draftFields = draft => {
     const date = new Date(draft.postedAt);
@@ -820,6 +840,7 @@ function BudgetApp() {
   const reviewDraft = (draft, pair = null) => {
     if (resolvingDraft.current || savingTransaction.current) return;
     clearEntryExtras();
+    if (draft.sentMoneyUse) setSentMoneyUse(draft.sentMoneyUse);
     const fields = draftFields(draft);
     const incoming = draft.type === 'incoming_transfer';
     const nextType = incoming ? 'transfer' : draft.type;
@@ -941,7 +962,8 @@ function BudgetApp() {
     savingTransaction.current = true;
     setDraftBusy(draft.id);
     try {
-      const linked = await commitLedger(revision => budgetStore.linkDraftToTransaction(draft.id, entry.id, null, revision));
+      const linked = await commitLedger(revision => budgetStore.linkDraftToTransaction(draft.id, entry.id, null, revision,
+        draft.sentMoneyUse === 'expense'));
       if (linked) {
         setTransactions(current => current.map(item => item.id === linked.id ? linked : item));
         setDrafts(current => current.filter(item => item.id !== draft.id));
@@ -1675,6 +1697,7 @@ function BudgetApp() {
         onSaveKey: saveIlmuKey, onRemoveKey: removeIlmuKey,
         address: helperAddress, health: helperHealth, onTest: () => testHelper(), onSave: saveHelperAddress }}
       onInbox={openInbox}
+      ownNames={ownNames} onOwnNames={saveOwnNames}
       onBackup={async () => {
         try {
           const stored = await budgetStore.read();
@@ -2004,9 +2027,10 @@ function BudgetApp() {
         )}
 
         {paymentInboxVisible && (
-          <PaymentInbox drafts={drafts} busy={draftBusy} suggest={draftSuggestion} duplicateOf={draftDuplicate}
+          <PaymentInbox drafts={inboxDrafts} busy={draftBusy} suggest={draftSuggestion} duplicateOf={draftDuplicate}
             onSame={linkDuplicate} matches={transferMatches} onMatch={reviewTransferMatch}
             onReview={reviewDraft} onDecline={draft => resolveDraft(draft, false)} onAccept={draft => resolveDraft(draft, true)}
+            onSentMoneyUse={(draft, use) => setDraftUses(current => ({ ...current, [draft.id]: use }))}
             onClose={() => { if (!resolvingDraft.current) setPaymentInboxVisible(false); }} />
         )}
 
