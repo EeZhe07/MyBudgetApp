@@ -37,6 +37,8 @@ Your cash, bank accounts and e-wallets sit side by side in one Android app. Open
 
 Capture runs on your device and works without an ILMU key. Supported apps include Touch ’n Go, myBSN, HLB Connect, ShopeePay and iFAST Pay. Each provider matches specific notification wording. The latest source also recognizes TNG **ALIPAY+ PAYMENT** alerts such as `You have paid RM0.13 at PINDUODUO` as purchase drafts. The preview APK above predates that rule and the redesigned Settings.
 
+Alerts with other wording can go to ILMU when **AI for unfamiliar alerts** is on. Only filtered transaction words and RM amounts are sent, and an answer only counts if its amount appears in the alert. In Direct mode this happens as soon as the alert arrives, even with the app closed: Android keeps its own copy of your key, encrypted with Android Keystore and left out of backups, and retries when the phone is back online. With the USB helper, queued alerts are sent the next time you open the app.
+
 ## What else fits in the ledger?
 
 | If you want to… | Open… |
@@ -65,7 +67,7 @@ The ledger and its SQLite database live on your phone. Manual recording, simple 
 
 Free-form messages in English, Malay, Chinese or a mix use **ILMU GLM‑5.3‑Flash**. Choose how the app reaches it in **Settings → AI helper**:
 
-- **Direct.** Paste your own ILMU API key. The app keeps it in Android secure storage and calls ILMU itself, up to 200 AI requests a day. Nothing needs to run on your computer.
+- **Direct.** Paste your own ILMU API key. The app keeps it in Android secure storage and calls ILMU itself, up to 200 AI requests a day, shared with background alert reading. Nothing needs to run on your computer.
 - **USB helper.** A small Node.js backend on your computer holds the key, so it never reaches the phone. The app can also use a helper at another HTTPS address.
 
 Either way, a request sends the message, any clarification turns, the date, and account and category names and IDs. Your balances and transaction history stay on the phone. Direct mode is in the latest source; the preview APK above predates it and supports the USB helper only.
@@ -91,7 +93,7 @@ flowchart LR
 | --- | --- |
 | `App.js`, `screens/` | React Native screens for the ledger, entry keypad, insights, assets and settings. |
 | `lib/budget-store.js`, `lib/budget-db.js` | Balance, transfer and budget rules on top of an on-device SQLite database, including migration from older AsyncStorage records. |
-| `modules/tng-capture/` | A native Expo module in Kotlin. An Android `NotificationListenerService` matches supported payment alerts and queues them as drafts until you accept, edit or decline them. |
+| `modules/tng-capture/` | A native Expo module in Kotlin. An Android `NotificationListenerService` matches supported payment alerts and queues them as drafts until you accept, edit or decline them. In Direct mode, `AiBackground` sends alerts it cannot read to ILMU with the same instructions and checks as `lib/ai-core.js`. |
 | `lib/import-transactions.js` | Reads bank-statement spreadsheets and AI-extracted receipt or statement images into reviewable drafts, flagging duplicates. |
 | `lib/ai-core.js`, `lib/ilmu-client.js`, `backend/server.mjs` | The AI helper in Direct or USB helper mode. Requests are validated before they reach ILMU, and Direct mode has a daily request cap. |
 | `widgets/` | Android home-screen widgets for the budget overview and quick entry. |

@@ -7,6 +7,9 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 internal object CaptureQueue {
   // Android's notification dispatcher supplies this package name.
@@ -74,7 +77,10 @@ internal object CaptureQueue {
   @Synchronized
   fun setAiEnabled(context: Context, enabled: Boolean) {
     val state = readFile(context).put("aiEnabled", enabled)
-    if (!enabled) state.remove("aiPending")
+    if (!enabled) {
+      state.remove("aiPending")
+      state.remove("aiError")
+    }
     writeFile(context, state)
   }
 
@@ -182,6 +188,57 @@ internal object CaptureQueue {
     val announce = !notified(state, id)
     writeFile(context, state.put("drafts", drafts))
     if (announce) postAndRemember(context, id, provider, payment.type, payment.amountSen, payment.merchant)
+  }
+
+  // Alerts waiting for the AI, oldest first, as (id, evidence).
+  @Synchronized
+  fun aiPendingNotices(context: Context): List<Pair<String, String>> {
+    val pending = readFile(context).optJSONObject("aiPending") ?: return emptyList()
+    return pending.keys().asSequence().mapNotNull { pending.optJSONObject(it) }
+      .sortedBy { it.optLong("postedAt") }.map { it.optString("id") to it.optString("evidence") }.toList()
+  }
+
+  // One daily AI limit shared by the app and the background reader: attempts per local day.
+  private fun today() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+  @Synchronized
+  fun aiUsage(context: Context): String {
+    val usage = readFile(context).optJSONObject("aiUsage")
+    return if (usage != null && usage.optString("day") == today()) usage.toString()
+    else JSONObject().put("day", today()).put("count", 0).toString()
+  }
+
+  @Synchronized
+  fun consumeAiQuota(context: Context, limit: Int): Boolean {
+    val state = readFile(context)
+    val usage = state.optJSONObject("aiUsage")
+    val count = if (usage != null && usage.optString("day") == today()) usage.optInt("count") else 0
+    if (count >= limit) return false
+    writeFile(context, state.put("aiUsage", JSONObject().put("day", today()).put("count", count + 1)))
+    return true
+  }
+
+  @Synchronized
+  fun refundAiQuota(context: Context) {
+    val state = readFile(context)
+    val usage = state.optJSONObject("aiUsage") ?: return
+    if (usage.optString("day") != today() || usage.optInt("count") <= 0) return
+    writeFile(context, state.put("aiUsage", usage.put("count", usage.optInt("count") - 1)))
+  }
+
+  // Why the background reader last stopped, shown in Settings until a run succeeds.
+  @Synchronized
+  fun aiError(context: Context): String? =
+    readFile(context).optJSONObject("aiError")?.optString("message")?.takeIf { it.isNotEmpty() }
+
+  @Synchronized
+  fun setAiError(context: Context, message: String?) {
+    val state = readFile(context)
+    if (message == null) {
+      if (!state.has("aiError")) return
+      state.remove("aiError")
+    } else state.put("aiError", JSONObject().put("message", message).put("at", System.currentTimeMillis()))
+    writeFile(context, state)
   }
 
   private fun draftId(eventKey: String) = MessageDigest.getInstance("SHA-256").digest(eventKey.toByteArray())

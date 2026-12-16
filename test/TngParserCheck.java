@@ -1,3 +1,4 @@
+import expo.modules.tngcapture.AiClassifier;
 import expo.modules.tngcapture.CapturedPayment;
 import expo.modules.tngcapture.TngAlertParser;
 
@@ -137,7 +138,33 @@ class TngParserCheck {
                 "HLB wording only counts for HLB Connect");
         check(TngAlertParser.INSTANCE.parseNotice("Transaction pending", hlbBody, "hlb", false) == null,
                 "Ignore unfinished HLB transfers");
+        checkAiReplies();
         System.out.println("TNG parser checks passed");
+    }
+
+    // The background reader must read ILMU's replies as the app does: test/fixtures/notice-replies.tsv
+    // is also checked against lib/ai-core.js by test/background-ai.test.mjs.
+    private static void checkAiReplies() {
+        java.util.List<String> lines;
+        try {
+            lines = java.nio.file.Files.readAllLines(java.nio.file.Paths.get("test", "fixtures", "notice-replies.tsv"));
+        } catch (java.io.IOException error) {
+            throw new AssertionError("Run from the project folder: " + error);
+        }
+        int rows = 0;
+        for (String line : lines) {
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] column = line.split("\t", -1);
+            Object type = column[2].equals("-") ? null : column[2];
+            String raw = column[3];
+            Object amount = raw.equals("-") || raw.equals("null") ? null
+                    : raw.startsWith("\"") ? raw.substring(1, raw.length() - 1)
+                    : raw.contains(".") ? (Object) Double.parseDouble(raw) : (Object) Long.parseLong(raw);
+            String got = AiClassifier.INSTANCE.decide(column[1], type, amount).getLabel();
+            check(got.equals(column[4]), "AI reply '" + column[0] + "': expected " + column[4] + ", got " + got);
+            rows++;
+        }
+        check(rows >= 15, "AI reply examples found");
     }
 
     private static CapturedPayment parse(String title, String body, boolean synthetic) {

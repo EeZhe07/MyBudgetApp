@@ -53,6 +53,8 @@ class TngNotificationListener : NotificationListenerService() {
         extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty(),
         fallbackBody = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
       )
+      // An alert the parser could not read waits for the AI; in Direct mode it goes now, app closed or not.
+      if (CaptureQueue.aiPendingCount(this) > 0) AiBackground.kick(this)
     } catch (_: IOException) {
       // Keep notification contents out of device logs even if storage is unavailable.
     } catch (_: JSONException) {

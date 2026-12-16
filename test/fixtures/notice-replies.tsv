@@ -1,0 +1,21 @@
+# How the app (lib/ai-core.js) and the background reader (AiClassifier.kt) must treat ILMU's reply to an alert.
+# Columns, tab-separated: name, alert evidence, reply type (- = missing), reply amountSen as a JSON value (- = missing), expected.
+# Expected is "<type> <amountSen>", ignore, or unusable (ILMU answered but nothing usable came back).
+debit with its amount	account debited RM 12.00 purchase	expense	1200	expense 1200
+ILMU says ignore	balance RM 50.00	ignore	-	ignore
+amount not in the alert	account debited RM 12.00	expense	1300	ignore
+amount sent as text	account debited RM 12.00	expense	"1200"	unusable
+fractional sen	account debited RM 12.00	expense	1200.5	unusable
+whole number written as decimal	account debited RM 12.00	expense	1200.0	expense 1200
+unknown type	account debited RM 12.00	refund	1200	unusable
+type missing	account debited RM 12.00	-	1200	unusable
+amount missing	account debited RM 12.00	expense	-	unusable
+amount null	account debited RM 12.00	expense	null	unusable
+zero amount	transfer RM 0.00 successful	transfer	0	ignore
+negative amount	account debited RM 12.00	expense	-1200	ignore
+grouped thousands	credited RM 1,250.00 salary	income	125000	income 125000
+MYR prefix	transfer MYR 30.50 successful	transfer	3050	transfer 3050
+incoming transfer	received RM 5.00 transfer	incoming_transfer	500	incoming_transfer 500
+above the maximum	credited RM 10,000,000.00	income	1000000000	ignore
+amount glued to a word	paid RM12.00x	expense	1200	ignore
+one decimal place	paid RM 7.5 merchant	expense	750	expense 750
