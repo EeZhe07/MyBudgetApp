@@ -44,6 +44,8 @@ class TngCaptureModule : Module() {
         "canReplay" to canReplay(context),
         "aiEnabled" to CaptureQueue.aiEnabled(context),
         "aiQueued" to CaptureQueue.aiPendingCount(context),
+        "aiError" to CaptureQueue.aiError(context),
+        "backgroundAi" to AiKeyStore.has(context),
         "notificationsEnabled" to CaptureNotifier.enabled(context),
         "sources" to CaptureQueue.statuses(context)
       )
@@ -99,6 +101,22 @@ class TngCaptureModule : Module() {
     }
     AsyncFunction("setAiEnabled") { enabled: Boolean -> CaptureQueue.setAiEnabled(context, enabled) }
     AsyncFunction("aiPending") { CaptureQueue.aiPending(context) }
+    // The background reader's copy of the ILMU key: the key in Direct mode, null to delete it.
+    AsyncFunction("setBackgroundAi") { apiKey: String? ->
+      val context = context
+      AiKeyStore.save(context, apiKey)
+      if (apiKey.isNullOrEmpty()) AiBackground.cancel(context)
+      else if (CaptureQueue.aiPendingCount(context) > 0) AiBackground.kick(context)
+    }
+    // Runs the background reader now (the app is open) and reports why it stopped, if it did.
+    AsyncFunction("classifyPending") {
+      val context = context
+      val retry = AiBackground.runOnce(context)
+      if (retry) AiBackground.schedule(context)
+      mapOf("error" to CaptureQueue.aiError(context), "queued" to CaptureQueue.aiPendingCount(context))
+    }
+    AsyncFunction("aiUsage") { CaptureQueue.aiUsage(context) }
+    AsyncFunction("consumeAiQuota") { limit: Int -> CaptureQueue.consumeAiQuota(context, limit) }
     AsyncFunction("resolveAi") { id: String, evidence: String, type: String, amountSen: Int ->
       CaptureQueue.resolveAi(context, id, evidence, type, amountSen)
     }

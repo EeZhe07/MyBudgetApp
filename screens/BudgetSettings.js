@@ -252,14 +252,14 @@ export default function BudgetSettings({
                 {typeof capture.aiEnabled === 'boolean' && <View style={[styles.sourceRow, styles.divider]}>
                   <View style={styles.grow}>
                     <Text style={styles.rowTitle}>AI for unfamiliar alerts</Text>
-                    <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through the AI helper below. Review suggested payments and money received in your inbox.</Text>
+                    <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through the AI helper below. In Direct mode this happens as alerts arrive, even with the app closed. Review suggested payments and money received in your inbox.</Text>
                   </View>
                   <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle} />
                 </View>}
-                {capture.aiEnabled && (aiCaptureError || capture.aiQueued > 0) && (
+                {capture.aiEnabled && (aiCaptureError || capture.aiError || capture.aiQueued > 0) && (
                   <View style={styles.notice}>
                     <Text style={[styles.body, styles.warn]}>
-                      {aiCaptureError || 'Waiting for the AI'}
+                      {aiCaptureError || capture.aiError || 'Waiting for the AI'}
                       {capture.aiQueued > 0 ? ' · ' + capture.aiQueued + (capture.aiQueued === 1 ? ' alert' : ' alerts') + ' queued' : ''}
                     </Text>
                     <TextAction label="Retry queued alerts" icon="refresh" onPress={onRefresh} />

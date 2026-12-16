@@ -11,7 +11,7 @@ import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import FinanceHelper from './screens/FinanceHelper';
 import ImportTransactions from './screens/ImportTransactions';
-import { checkAi, classifyNotice, configureAi, extractTransactions, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
+import { checkAi, classifyNotice, configureAi, extractTransactions, getAiMode, getHelperUrl, interpretMessage, normalizeHelperUrl, setHelperUrl } from './lib/ilmu-client';
 import * as SecureStore from 'expo-secure-store';
 import * as Application from 'expo-application';
 import { csvCell } from './lib/statement-files';
@@ -247,8 +247,13 @@ function BudgetApp() {
     testHelper();
     return null;
   };
+  // In Direct mode the native side keeps its own encrypted copy of the key, so alerts the app cannot
+  // read are classified as they arrive, with the app closed. Any other mode, or no key, deletes it.
+  const syncBackgroundAi = (mode, key) =>
+    tngCapture?.setBackgroundAi?.(mode === 'direct' && key ? key : null).catch(() => {});
   const chooseAiMode = async next => {
     configureAi({ mode: next });
+    syncBackgroundAi(next, ilmuKey.current);
     setAiMode(next);
     setHelperHealth(null);
     await AsyncStorage.setItem('ai-mode', next).catch(() => {});
@@ -267,6 +272,7 @@ function BudgetApp() {
   const removeIlmuKey = async () => {
     await SecureStore.deleteItemAsync(ILMU_KEY_NAME).catch(() => {});
     ilmuKey.current = null;
+    syncBackgroundAi(null, null);
     setAiKey({ saved: false, ending: '' });
     setHelperHealth(null);
   };
@@ -276,7 +282,12 @@ function BudgetApp() {
         if (ilmuKey.current === undefined) ilmuKey.current = await SecureStore.getItemAsync(ILMU_KEY_NAME).catch(() => null);
         return ilmuKey.current;
       },
-      usage: {
+      // On Android the daily count lives with the background reader, so the two share one limit.
+      usage: tngCapture?.consumeAiQuota ? {
+        read: async () => JSON.parse(await tngCapture.aiUsage()),
+        write: async () => {},
+        consume: limit => tngCapture.consumeAiQuota(limit),
+      } : {
         read: async () => JSON.parse(await AsyncStorage.getItem('ai-usage') ?? 'null'),
         write: value => AsyncStorage.setItem('ai-usage', JSON.stringify(value)),
       },
@@ -292,6 +303,8 @@ function BudgetApp() {
       const mode = savedMode === 'direct' || savedMode === 'helper' ? savedMode : key ? 'direct' : 'helper';
       configureAi({ mode });
       setAiMode(mode);
+      // Also gives installs from before background reading their copy of the key.
+      syncBackgroundAi(mode, key);
     })().catch(() => {});
   }, []);
   useEffect(() => {
@@ -682,7 +695,17 @@ function BudgetApp() {
         }
         setCaptureStatus(status);
         setAiCaptureError(null);
-        if (status.aiEnabled) {
+        if (status.aiEnabled && getAiMode() === 'direct' && status.backgroundAi && tngCapture.classifyPending) {
+          // The background reader has the key: let it work through the queue, so the two never both
+          // send the same alert or count it twice.
+          try {
+            const result = await tngCapture.classifyPending();
+            await importQueue();
+            if (result?.error) setAiCaptureError(result.error);
+          } catch (error) { setAiCaptureError(error?.message || 'The AI could not be reached.'); }
+          setDrafts(await budgetStore.pendingDrafts());
+          setCaptureStatus(await tngCapture.status());
+        } else if (status.aiEnabled) {
           try {
             const notices = Object.values(JSON.parse(await tngCapture.aiPending()));
             for (const notice of notices) {
