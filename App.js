@@ -234,6 +234,7 @@ function BudgetApp() {
   const [aiMode, setAiMode] = useState('helper');
   const [aiKey, setAiKey] = useState({ saved: false, ending: '' });
   const ilmuKey = useRef(undefined);
+  const backgroundAiSync = useRef(Promise.resolve());
   const testHelper = async () => {
     setHelperHealth({ checking: true, message: 'Checking the AI connection…' });
     setHelperHealth(await checkAi());
@@ -250,8 +251,13 @@ function BudgetApp() {
   // In Direct mode the native side keeps its own encrypted copy of the key, so alerts the app cannot
   // read are classified as they arrive, with the app closed. Any other mode, or no key, deletes it.
   // Rejects when the native side could not save or delete its copy.
-  const syncBackgroundAi = async (mode, key) => {
-    if (tngCapture?.setBackgroundAi) await tngCapture.setBackgroundAi(mode === 'direct' && key ? key : null);
+  // Saves and deletes run one after another, in the order they were asked for, so a save that is
+  // still running can never finish after a later delete and bring the key back.
+  const syncBackgroundAi = (mode, key) => {
+    if (!tngCapture?.setBackgroundAi) return Promise.resolve();
+    const run = backgroundAiSync.current.then(() => tngCapture.setBackgroundAi(mode === 'direct' && key ? key : null));
+    backgroundAiSync.current = run.catch(() => {});
+    return run;
   };
   // Deleting the native copy must finish before the app treats background AI as off.
   const stopBackgroundAi = async () => {
@@ -317,8 +323,10 @@ function BudgetApp() {
       const mode = savedMode === 'direct' || savedMode === 'helper' ? savedMode : key ? 'direct' : 'helper';
       configureAi({ mode });
       setAiMode(mode);
-      // Also gives installs from before background reading their copy of the key.
-      syncBackgroundAi(mode, key).catch(() => {});
+      // Also gives installs from before background reading their copy of the key. In any other mode
+      // the native copy is deleted, with the usual warning if that fails.
+      if (mode === 'direct') syncBackgroundAi(mode, key).catch(() => {});
+      else stopBackgroundAi();
     })().catch(() => {});
   }, []);
   useEffect(() => {

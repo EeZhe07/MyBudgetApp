@@ -29,11 +29,17 @@ internal object AiBackground {
         val (id, evidence) = CaptureQueue.aiPendingNotices(context).firstOrNull { it.first !in tried } ?: break
         // Check again before every alert, so turning the AI off or removing the key stops the run
         // at the next alert instead of after the whole queue.
-        if (!CaptureQueue.aiEnabled(context)) return false
-        val apiKey = AiKeyStore.read(context) ?: return false
+        if (!CaptureQueue.aiEnabled(context) || !AiKeyStore.has(context)) return false
         tried += id
         if (!CaptureQueue.consumeAiQuota(context, DAILY_LIMIT)) {
           CaptureQueue.setAiError(context, "Daily AI limit reached ($DAILY_LIMIT requests). It resets at midnight.")
+          return false
+        }
+        // Read the setting and the key again right before sending, so switching off during the steps
+        // above still stops this alert. The request given back is not counted.
+        val apiKey = if (CaptureQueue.aiEnabled(context)) AiKeyStore.read(context) else null
+        if (apiKey == null) {
+          CaptureQueue.refundAiQuota(context)
           return false
         }
         when (val outcome = AiClassifier.classify(evidence, apiKey)) {
