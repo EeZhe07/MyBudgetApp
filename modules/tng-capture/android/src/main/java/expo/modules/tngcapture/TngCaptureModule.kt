@@ -104,9 +104,16 @@ class TngCaptureModule : Module() {
     // The background reader's copy of the ILMU key: the key in Direct mode, null to delete it.
     AsyncFunction("setBackgroundAi") { apiKey: String? ->
       val context = context
-      AiKeyStore.save(context, apiKey)
-      if (apiKey.isNullOrEmpty()) AiBackground.cancel(context)
-      else if (CaptureQueue.aiPendingCount(context) > 0) AiBackground.kick(context)
+      if (apiKey.isNullOrEmpty()) {
+        // Stop the retry job first, then delete the key, and fail loudly if the copy is still there,
+        // so the app can tell you instead of alerts quietly going on to ILMU.
+        AiBackground.cancel(context)
+        AiKeyStore.save(context, null)
+        if (AiKeyStore.has(context)) throw IllegalStateException("Could not delete the background AI key")
+      } else {
+        AiKeyStore.save(context, apiKey)
+        if (CaptureQueue.aiPendingCount(context) > 0) AiBackground.kick(context)
+      }
     }
     // Runs the background reader now (the app is open) and reports why it stopped, if it did.
     AsyncFunction("classifyPending") {

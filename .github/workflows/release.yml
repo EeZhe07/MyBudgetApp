@@ -4,6 +4,12 @@ name: release
 # The app checks the latest release once a day and offers the download.
 # "Run workflow" on the Actions tab builds the same APK as a downloadable artifact
 # without publishing a release, to check the setup.
+#
+# The work is split so the release key and the release token each reach as little code as possible:
+#   key-check  opens the key early, so a wrong secret fails in a minute (no project code runs here)
+#   build      runs npm, the tests and Gradle with no secrets and a read-only token
+#   sign       signs that APK with Android's own apksigner; no checkout, no npm, no Gradle
+#   publish    the only job that can write to the repository, and it runs no project code
 on:
   push:
     tags: ['v*']
@@ -15,22 +21,19 @@ on:
         default: 1.0.0
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  android:
+  key-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      TZ: Asia/Kuala_Lumpur
-      EXPO_NO_TELEMETRY: '1'
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-
       - name: Read the version
         id: version
         env:
@@ -79,6 +82,20 @@ jobs:
           fi
           echo "Release key opens and matches MYBUDGET_CERT_SHA256."
 
+  build:
+    needs: key-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TZ: Asia/Kuala_Lumpur
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      # Without persist-credentials: false, checkout leaves the job's token in .git/config,
+      # where any package script run by npm ci could read it.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -94,34 +111,65 @@ jobs:
 
       - name: Generate the Android project
         env:
-          MYBUDGET_VERSION: ${{ steps.version.outputs.version }}
+          MYBUDGET_VERSION: ${{ needs.key-check.outputs.version }}
         run: npx expo prebuild --platform android --no-install --clean
 
-      - name: Build the signed APK
+      # No key here: MYBUDGET_UNSIGNED=1 makes plugins/release-signing.js build without one.
+      - name: Build the unsigned APK
         working-directory: android
         env:
-          MYBUDGET_VERSION: ${{ steps.version.outputs.version }}
+          MYBUDGET_VERSION: ${{ needs.key-check.outputs.version }}
+          MYBUDGET_UNSIGNED: '1'
+        run: |
+          ./gradlew app:assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: [key-check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A fresh runner with no checkout: the key only ever reaches Android's own build tools.
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-apk
+
+      - name: Sign the APK with the release key
+        env:
+          VERSION: ${{ needs.key-check.outputs.version }}
           KEYSTORE_BASE64: ${{ secrets.MYBUDGET_KEYSTORE_BASE64 }}
           MYBUDGET_KEYSTORE_PASSWORD: ${{ secrets.MYBUDGET_KEYSTORE_PASSWORD }}
           MYBUDGET_KEY_ALIAS: ${{ secrets.MYBUDGET_KEY_ALIAS }}
           MYBUDGET_KEY_PASSWORD: ${{ secrets.MYBUDGET_KEY_PASSWORD }}
         run: |
-          export MYBUDGET_KEYSTORE="$RUNNER_TEMP/release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$MYBUDGET_KEYSTORE"
-          ./gradlew app:assembleRelease --no-daemon \
-            -PreactNativeArchitectures=arm64-v8a \
-            "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
-          rm -f "$MYBUDGET_KEYSTORE"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          keystore="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$keystore"
+          unsigned=app-release-unsigned.apk
+          # Gradle already aligns the APK; align it only if that ever changes.
+          if ! "$tools/zipalign" -c -p 4 "$unsigned" > /dev/null; then
+            "$tools/zipalign" -p -f 4 "$unsigned" aligned.apk && mv aligned.apk "$unsigned"
+          fi
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:MYBUDGET_KEYSTORE_PASSWORD \
+            --ks-key-alias "$MYBUDGET_KEY_ALIAS" --key-pass env:MYBUDGET_KEY_PASSWORD \
+            --out "MyBudget-v$VERSION.apk" "$unsigned"
 
       - name: Check the APK is signed with the release key
-        id: apk
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.key-check.outputs.version }}
           CERT_SHA256: ${{ vars.MYBUDGET_CERT_SHA256 }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           apk="MyBudget-v$VERSION.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           "$apksigner" verify --print-certs "$apk" | tee certs.txt
           actual="$(grep -m1 'certificate SHA-256 digest' certs.txt | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')"
           expected="$(printf '%s' "$CERT_SHA256" | sed -E 's/^[[:space:]]*SHA-?256:?//I' | tr -d ': \r\n\t' | tr 'A-F' 'a-f')"
@@ -130,22 +178,35 @@ jobs:
             exit 1
           fi
           sha256sum "$apk" > "$apk.sha256"
-          echo "file=$apk" >> "$GITHUB_OUTPUT"
+
+      # Kept for 7 days, so "Run workflow" gives you an APK to try without a release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyBudget-v${{ needs.key-check.outputs.version }}
+          path: |
+            MyBudget-v${{ needs.key-check.outputs.version }}.apk
+            MyBudget-v${{ needs.key-check.outputs.version }}.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [key-check, sign]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyBudget-v${{ needs.key-check.outputs.version }}
 
       - name: Publish the release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-          APK: ${{ steps.apk.outputs.file }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.key-check.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" \
+          apk="MyBudget-v$VERSION.apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" \
             --title "MyBudget $VERSION" --generate-notes --verify-tag
-
-      - name: Keep the APK as a workflow artifact
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: MyBudget-v${{ steps.version.outputs.version }}
-          path: ${{ steps.apk.outputs.file }}
-          retention-days: 7

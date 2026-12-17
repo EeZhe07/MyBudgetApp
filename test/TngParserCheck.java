@@ -24,6 +24,10 @@ class TngParserCheck {
                 && "TEST RECIPIENT".equals(titled.getMerchant()), "Other TNG transfer titles keep the recipient");
         check(parse("Transfer unsuccessful", "You have successfully transferred RM 18.00 to TEST RECIPIENT.", false) == null,
                 "Reject unsuccessful transfer titles");
+        for (String title : new String[] {"Transfer not successful", "Transfer Not Successful!", "Transfer was not successful"}) {
+            check(parse(title, "You have successfully transferred RM 18.00 to TEST RECIPIENT.", false) == null,
+                    "Reject transfer titles that say it was not successful");
+        }
         check(parse("Transfer Successful", "Transfer RM 18.00 and earn rewards!", false) == null,
                 "Other TNG transfer titles still need the exact sentence");
         check(parse("DuitNow Transfer is successful!",

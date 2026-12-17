@@ -249,11 +249,25 @@ function BudgetApp() {
   };
   // In Direct mode the native side keeps its own encrypted copy of the key, so alerts the app cannot
   // read are classified as they arrive, with the app closed. Any other mode, or no key, deletes it.
-  const syncBackgroundAi = (mode, key) =>
-    tngCapture?.setBackgroundAi?.(mode === 'direct' && key ? key : null).catch(() => {});
+  // Rejects when the native side could not save or delete its copy.
+  const syncBackgroundAi = async (mode, key) => {
+    if (tngCapture?.setBackgroundAi) await tngCapture.setBackgroundAi(mode === 'direct' && key ? key : null);
+  };
+  // Deleting the native copy must finish before the app treats background AI as off.
+  const stopBackgroundAi = async () => {
+    try {
+      await syncBackgroundAi(null, null);
+      return true;
+    } catch {
+      showAlert('Could not turn off background AI',
+        'Alerts the app cannot read may still be sent to ILMU in the background. Try again; if it keeps failing, turn off AI for unfamiliar alerts.');
+      return false;
+    }
+  };
   const chooseAiMode = async next => {
+    if (next !== 'direct' && !await stopBackgroundAi()) return;
     configureAi({ mode: next });
-    syncBackgroundAi(next, ilmuKey.current);
+    if (next === 'direct') syncBackgroundAi(next, ilmuKey.current).catch(() => {});
     setAiMode(next);
     setHelperHealth(null);
     await AsyncStorage.setItem('ai-mode', next).catch(() => {});
@@ -270,9 +284,9 @@ function BudgetApp() {
     return null;
   };
   const removeIlmuKey = async () => {
+    if (!await stopBackgroundAi()) return;
     await SecureStore.deleteItemAsync(ILMU_KEY_NAME).catch(() => {});
     ilmuKey.current = null;
-    syncBackgroundAi(null, null);
     setAiKey({ saved: false, ending: '' });
     setHelperHealth(null);
   };
@@ -304,7 +318,7 @@ function BudgetApp() {
       configureAi({ mode });
       setAiMode(mode);
       // Also gives installs from before background reading their copy of the key.
-      syncBackgroundAi(mode, key);
+      syncBackgroundAi(mode, key).catch(() => {});
     })().catch(() => {});
   }, []);
   useEffect(() => {

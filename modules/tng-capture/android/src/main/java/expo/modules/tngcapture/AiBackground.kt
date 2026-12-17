@@ -23,12 +23,14 @@ internal object AiBackground {
   fun runOnce(context: Context): Boolean {
     if (!lock.tryLock()) return false // Another run is working through the queue.
     try {
-      if (!CaptureQueue.aiEnabled(context)) return false
-      val apiKey = AiKeyStore.read(context) ?: return false
       val tried = mutableSetOf<String>()
       while (true) {
         // Read the queue each time, so alerts that arrive during the run are included.
         val (id, evidence) = CaptureQueue.aiPendingNotices(context).firstOrNull { it.first !in tried } ?: break
+        // Check again before every alert, so turning the AI off or removing the key stops the run
+        // at the next alert instead of after the whole queue.
+        if (!CaptureQueue.aiEnabled(context)) return false
+        val apiKey = AiKeyStore.read(context) ?: return false
         tried += id
         if (!CaptureQueue.consumeAiQuota(context, DAILY_LIMIT)) {
           CaptureQueue.setAiError(context, "Daily AI limit reached ($DAILY_LIMIT requests). It resets at midnight.")

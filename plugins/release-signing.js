@@ -7,6 +7,9 @@ const { withAppBuildGradle } = require('expo/config-plugins');
 //   MYBUDGET_KEY_ALIAS          the key's alias
 //   MYBUDGET_KEY_PASSWORD       the key's password
 // Without them a release build of the real app fails, so it can never ship with the debug key.
+// MYBUDGET_UNSIGNED=1 builds an unsigned release APK instead, with no key at all: the release
+// workflow builds that way and signs the APK in a separate job, so Gradle and the npm packages
+// it runs never see the key or its passwords.
 // Test builds (package ending in .test) keep the debug key for testing on a laptop.
 
 const releaseConfig = `
@@ -25,7 +28,7 @@ const missingKeyCheck = `
 gradle.taskGraph.whenReady { graph ->
     def release = graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') &&
         (it.name.startsWith('assemble') || it.name.startsWith('bundle') || it.name.startsWith('package')) }
-    if (release && !System.getenv('MYBUDGET_KEYSTORE')) {
+    if (release && !System.getenv('MYBUDGET_KEYSTORE') && System.getenv('MYBUDGET_UNSIGNED') != '1') {
         throw new GradleException('Release builds of MyBudgetApp need the release key. ' +
             'Set MYBUDGET_KEYSTORE, MYBUDGET_KEYSTORE_PASSWORD, MYBUDGET_KEY_ALIAS and MYBUDGET_KEY_PASSWORD, ' +
             'or build the test app with MYBUDGETAPP_TEST_BUILD=1.')
@@ -45,7 +48,8 @@ function applySigning(gradle) {
   if (buildTypes < 0 || release < 0 || debugKey < 0) {
     throw new Error('release-signing: release build type not found in app/build.gradle');
   }
-  result = result.slice(0, debugKey) + 'signingConfig signingConfigs.release' +
+  result = result.slice(0, debugKey) +
+    "signingConfig(System.getenv('MYBUDGET_UNSIGNED') == '1' ? null : signingConfigs.release)" +
     result.slice(debugKey + 'signingConfig signingConfigs.debug'.length);
   // The template's "use your own keystore" reminder no longer applies.
   result = result.replace(/[ \t]*\/\/ Caution! In production, you need to generate your own keystore file\.\r?\n[ \t]*\/\/ see https:\/\/reactnative\.dev\/docs\/signed-apk-android\.\r?\n/, '');

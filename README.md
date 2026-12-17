@@ -103,6 +103,14 @@ flowchart LR
 
 Download the latest **MyBudget-v….apk** from [Releases](https://github.com/EeZhe07/MyBudgetApp/releases) on an ARM64 Android phone and open it. Android asks once to allow installs from your browser. The app checks for a newer release once a day (**Settings → App updates**), and installing the new APK over the old one keeps your records.
 
+**Coming from the v1.0.0 preview?** The preview APK (2 December 2026) was signed with a different key, so Android won't install a newer release over it. Move your records across first:
+
+1. In the preview, open **Settings → Backups and exports** and export a JSON backup. Keep the file somewhere outside the app.
+2. Uninstall the preview. This deletes its records from the phone.
+3. Install the latest **MyBudget-v….apk**, open **Settings → Backups and exports** and restore the backup.
+
+Releases from v1.1.0 on are signed with the same key, so later updates install over them and keep your records.
+
 To build it yourself, follow the development instructions below. Test builds install as a separate app (`com.shingyeeang.mybudgetapp.test`) with their own data.
 
 <details>
@@ -202,7 +210,7 @@ The fixture script writes fictional JSON backups to `.expo/redesign-review/fixtu
 <details>
 <summary><strong>Publish a release</strong></summary>
 
-Pushing a tag such as `v1.2.0` runs [release.yml](.github/workflows/release.yml). It runs the tests, builds an ARM64 APK of the real app (`com.shingyeeang.mybudgetapp`) signed with the release key, checks the signature and publishes **MyBudget-v1.2.0.apk** as a GitHub Release. The version comes from the tag; Android's version code is derived from it (1.2.0 → 10200), so every release needs a higher version. Minor and patch numbers go up to 99.
+Pushing a tag such as `v1.2.0` runs [release.yml](.github/workflows/release.yml). It runs the tests and builds an unsigned ARM64 APK of the real app (`com.shingyeeang.mybudgetapp`) with no access to the release key. A separate job with no project code signs it with `apksigner`, checks the signature, and a last job publishes **MyBudget-v1.2.0.apk** as a GitHub Release. Only that last job can write to the repository. The version comes from the tag; Android's version code is derived from it (1.2.0 → 10200), so every release needs a higher version. Minor and patch numbers go up to 99.
 
 **One-time setup.** Create the release key outside the checkout. `keytool` asks for a password: use a long one and save the file and password in your password manager. Every update must be signed with this key, so if it is lost, the app can only be reinstalled from a backup, not updated.
 
@@ -235,6 +243,6 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-A local release build of the real app reads the key from `MYBUDGET_KEYSTORE`, `MYBUDGET_KEYSTORE_PASSWORD`, `MYBUDGET_KEY_ALIAS` and `MYBUDGET_KEY_PASSWORD` and stops with an error when they are missing. Test builds (`MYBUDGETAPP_TEST_BUILD=1`) keep the debug key and never check for updates.
+A local release build of the real app reads the key from `MYBUDGET_KEYSTORE`, `MYBUDGET_KEYSTORE_PASSWORD`, `MYBUDGET_KEY_ALIAS` and `MYBUDGET_KEY_PASSWORD` and stops with an error when they are missing. `MYBUDGET_UNSIGNED=1` builds an unsigned release APK instead, which is what the workflow does. Test builds (`MYBUDGETAPP_TEST_BUILD=1`) keep the debug key and never check for updates.
 
 </details>
