@@ -234,6 +234,7 @@ function BudgetApp() {
   const [aiMode, setAiMode] = useState('helper');
   const [aiKey, setAiKey] = useState({ saved: false, ending: '' });
   const ilmuKey = useRef(undefined);
+  const backgroundAiSync = useRef(Promise.resolve());
   const testHelper = async () => {
     setHelperHealth({ checking: true, message: 'Checking the AI connection…' });
     setHelperHealth(await checkAi());
@@ -249,11 +250,30 @@ function BudgetApp() {
   };
   // In Direct mode the native side keeps its own encrypted copy of the key, so alerts the app cannot
   // read are classified as they arrive, with the app closed. Any other mode, or no key, deletes it.
-  const syncBackgroundAi = (mode, key) =>
-    tngCapture?.setBackgroundAi?.(mode === 'direct' && key ? key : null).catch(() => {});
+  // Rejects when the native side could not save or delete its copy.
+  // Saves and deletes run one after another, in the order they were asked for, so a save that is
+  // still running can never finish after a later delete and bring the key back.
+  const syncBackgroundAi = (mode, key) => {
+    if (!tngCapture?.setBackgroundAi) return Promise.resolve();
+    const run = backgroundAiSync.current.then(() => tngCapture.setBackgroundAi(mode === 'direct' && key ? key : null));
+    backgroundAiSync.current = run.catch(() => {});
+    return run;
+  };
+  // Deleting the native copy must finish before the app treats background AI as off.
+  const stopBackgroundAi = async () => {
+    try {
+      await syncBackgroundAi(null, null);
+      return true;
+    } catch {
+      showAlert('Could not turn off background AI',
+        'Alerts the app cannot read may still be sent to ILMU in the background. Try again; if it keeps failing, turn off AI for unfamiliar alerts.');
+      return false;
+    }
+  };
   const chooseAiMode = async next => {
+    if (next !== 'direct' && !await stopBackgroundAi()) return;
     configureAi({ mode: next });
-    syncBackgroundAi(next, ilmuKey.current);
+    if (next === 'direct') syncBackgroundAi(next, ilmuKey.current).catch(() => {});
     setAiMode(next);
     setHelperHealth(null);
     await AsyncStorage.setItem('ai-mode', next).catch(() => {});
@@ -270,9 +290,9 @@ function BudgetApp() {
     return null;
   };
   const removeIlmuKey = async () => {
+    if (!await stopBackgroundAi()) return;
     await SecureStore.deleteItemAsync(ILMU_KEY_NAME).catch(() => {});
     ilmuKey.current = null;
-    syncBackgroundAi(null, null);
     setAiKey({ saved: false, ending: '' });
     setHelperHealth(null);
   };
@@ -303,8 +323,10 @@ function BudgetApp() {
       const mode = savedMode === 'direct' || savedMode === 'helper' ? savedMode : key ? 'direct' : 'helper';
       configureAi({ mode });
       setAiMode(mode);
-      // Also gives installs from before background reading their copy of the key.
-      syncBackgroundAi(mode, key);
+      // Also gives installs from before background reading their copy of the key. In any other mode
+      // the native copy is deleted, with the usual warning if that fails.
+      if (mode === 'direct') syncBackgroundAi(mode, key).catch(() => {});
+      else stopBackgroundAi();
     })().catch(() => {});
   }, []);
   useEffect(() => {
