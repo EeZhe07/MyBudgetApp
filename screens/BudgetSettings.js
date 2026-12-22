@@ -162,7 +162,7 @@ export function captureHealth(capture, enabledCount) {
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
   onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
-  onInbox, ownNames, onOwnNames, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, update,
+  onInbox, ownNames, onOwnNames, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, scheduleNote, update,
 }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
@@ -283,7 +283,7 @@ export default function BudgetSettings({
       <View style={styles.section}>
         <SectionHeader title="Ledger" />
         <View style={[pocketLayout.card, styles.list]}>
-          <ActionRow icon="calendar" label="Scheduled transactions" description="Recurring bills, income and top-ups" onPress={onSchedules} />
+          <ActionRow icon="calendar" label="Scheduled transactions" description={scheduleNote ?? 'Recurring bills, income and top-ups'} onPress={onSchedules} />
           <ActionRow icon="upload" label="Import transactions" description="Add records from a CSV, XML, or Excel export" onPress={onImport} divided />
         </View>
       </View>

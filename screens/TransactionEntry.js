@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import PocketSheet from './PocketSheet';
-import { localDay, paymentSources } from '../lib/budget-store';
+import { localDay, paymentSources, transactionDay } from '../lib/budget-store';
+import { uncertainDuplicate } from '../lib/capture-memory';
 import { IdentityBadge, PocketIcon, TextAction, categoryLabel, money, pocket } from './budgetUi';
 import { accountAppearance, categoryAppearance, pastelSwatches } from '../lib/budget-icons';
 
@@ -210,8 +211,17 @@ export default function TransactionEntry({
         )}
         {schedule && (
           <View style={styles.field}>
-            <ScheduleOptions label="Repeat" value={schedule.frequency} options={['weekly', 'monthly']}
+            <ScheduleOptions label="Repeat" value={schedule.frequency} options={['weekly', 'monthly', 'yearly']}
               onSelect={frequency => onScheduleChange({ ...schedule, frequency })} />
+            {type !== 'transfer' && (
+              <>
+                <ScheduleOptions label="When it’s due" value={schedule.autoRecord === false ? 'wait' : 'record'} options={['record', 'wait']}
+                  onSelect={choice => onScheduleChange({ ...schedule, autoRecord: choice === 'record' })} />
+                <Text style={styles.detailsPreview}>{schedule.autoRecord === false
+                  ? 'Nothing is recorded until the payment is in your ledger, from an alert or entered by you. Best for bills that change.'
+                  : 'The amount above is recorded for you on the due date.'}</Text>
+              </>
+            )}
             <ScheduleOptions label="Remind me before" value={schedule.reminderDays} options={[null, 1, 3, 7]}
               onSelect={reminderDays => onScheduleChange({ ...schedule, reminderDays })} />
           </View>
@@ -272,6 +282,8 @@ export default function TransactionEntry({
   );
 }
 
+const scheduleLabels = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly', record: 'Record it for me', wait: 'Wait for the payment' };
+
 function ScheduleOptions({ label, value, options, onSelect }) {
   return (
     <View style={styles.field}>
@@ -280,7 +292,7 @@ function ScheduleOptions({ label, value, options, onSelect }) {
         {options.map(option => {
           const active = option === value;
           const text = option == null ? 'Off' : option === 1 ? '1 day' : typeof option === 'number'
-            ? option + ' days' : option === 'weekly' ? 'Weekly' : 'Monthly';
+            ? option + ' days' : scheduleLabels[option];
           return (
             <TouchableOpacity key={text} accessibilityRole="button" accessibilityState={{ selected: active }}
               style={[styles.choice, active && styles.accountActive]} onPress={() => onSelect(option)}>
@@ -360,8 +372,10 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
             )}
             {suggestion.rememberedCategory && !duplicate && <Text style={styles.muted}>Category from your last payment here</Text>}
             {duplicate && <Text style={styles.draftWarn}>
-              Looks like you already recorded this: {duplicate.title || 'a record'} ({duplicate.assetName}) at{' '}
-              {new Date(duplicate.date).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit' })}.
+              {uncertainDuplicate(draft, duplicate) ? 'Same amount as a scheduled payment. Is this ' : 'Looks like you already recorded this: '}
+              {duplicate.title || 'a record'} ({duplicate.assetName}) {transactionDay(duplicate.date) === localDay(new Date(draft.postedAt))
+                ? 'at ' + new Date(duplicate.date).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit' })
+                : 'on ' + new Date(duplicate.date).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' })}{uncertainDuplicate(draft, duplicate) ? '?' : '.'}
             </Text>}
             <View style={[styles.saveRow, styles.draftActions]} accessibilityState={{ busy: busy === draft.id }}>
               {duplicate ? <>
