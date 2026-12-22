@@ -27,6 +27,7 @@ import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleM
 import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
   goalIconKeys, suggestAccountAppearance } from './lib/budget-icons';
+import { inBothThemes } from './lib/theme-colors';
 import { iconCatalog } from './assets/lucide-icons';
 import { exportBudgetBackup, restoreBudgetBackup, saveGoalPicture } from './lib/budget-backup';
 import BudgetSettings from './screens/BudgetSettings';
@@ -1092,11 +1093,11 @@ function BudgetApp() {
         const totals = widgetTotals({ transactions, monthlyBudgets });
         await requestWidgetUpdate({
           widgetName: 'InfoWidget',
-          renderWidget: () => <InfoWidget {...totals} />,
+          renderWidget: () => inBothThemes(colors => <InfoWidget {...totals} colors={colors} />),
         });
         await requestWidgetUpdate({
           widgetName: 'ActionWidget',
-          renderWidget: () => <ActionWidget />,
+          renderWidget: () => inBothThemes(colors => <ActionWidget colors={colors} />),
         });
       } catch {
         // Launcher or widget may be unavailable.

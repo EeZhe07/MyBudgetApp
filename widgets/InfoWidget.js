@@ -1,9 +1,8 @@
 import React from 'react';
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 import { cents, formatMoney } from '../lib/budget-store';
-import { lightColors as colors } from '../lib/theme-colors';
 
-export function InfoWidget({ monthlyBudget = 0, totalExpense = 0, monthExpense = 0 }) {
+export function InfoWidget({ colors, monthlyBudget = 0, totalExpense = 0, monthExpense = 0 }) {
   const hasBudget = monthlyBudget > 0;
   const remaining = cents(monthlyBudget - monthExpense);
   const isOver = hasBudget && remaining < 0;

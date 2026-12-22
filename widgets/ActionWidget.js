@@ -1,9 +1,8 @@
 import React from 'react';
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 import { createURL } from 'expo-linking';
-import { lightColors as colors } from '../lib/theme-colors';
 
-export function ActionWidget() {
+export function ActionWidget({ colors }) {
   return (
     <FlexWidget style={{
       height: 'match_parent', width: 'match_parent', backgroundColor: colors.action, borderRadius: 12,
