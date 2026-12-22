@@ -4,17 +4,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './PocketText';
 import { PocketIcon, pocket, useReducedMotion } from './budgetUi';
 
-export default function PocketSheet({ title, onClose, children, footer, compact = false, half = false }) {
+export default function PocketSheet({ title, onClose, children, footer, compact = false, half = false, aboveKeyboard = false }) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
   const [height, setHeight] = useState(0);
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const android = Platform.OS === 'android';
-  const keyboardOpen = keyboardVisible || (android && height > 0 && height < windowHeight - insets.top - insets.bottom - 96);
+  const resized = android && height > 0 && height < windowHeight - insets.top - insets.bottom - 96;
+  const keyboardOpen = keyboardVisible || resized;
+  // Newer Android versions draw the keyboard over the sheet instead of making room for it.
+  // The reported height leaves out the navigation bar.
+  const lift = aboveKeyboard && android && keyboardVisible && !resized ? keyboardHeight + insets.bottom : 0;
 
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const show = Keyboard.addListener('keyboardDidShow', event => { setKeyboardHeight(event.endCoordinates.height); setKeyboardVisible(true); });
     const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
@@ -22,7 +27,7 @@ export default function PocketSheet({ title, onClose, children, footer, compact 
   return (
     <Modal animationType={reduced ? 'none' : 'slide'} transparent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={android ? undefined : 'padding'} onLayout={event => setHeight(event.nativeEvent.layout.height)}
-        style={[styles.overlay, !android && { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+        style={[styles.overlay, !android && { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }, lift > 0 && { paddingTop: insets.top, paddingBottom: lift }]}>
         <View style={[styles.sheet, half ? { height: keyboardOpen ? '96%' : '56%' } : compact ? styles.compact : styles.full,
           { paddingBottom: keyboardOpen ? 8 : Math.max(12, insets.bottom) }]}>
           <View style={styles.handle} />

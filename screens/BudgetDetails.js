@@ -19,7 +19,7 @@ function MenuButton({ onPress, label }) {
   );
 }
 
-export function AccountDetail({ account, transactions, categories, onBack, onMenu, onRecord, onAdjust, onReceipt, recordActions }) {
+export function AccountDetail({ account, transactions, categories, onBack, onMenu, onRecord, onAdjust, onReceipt, recordActions, children }) {
   const entries = transactions.filter(item => item.subType !== 'opening' &&
     (item.assetId === account.id || (item.subType === 'internal' && item.toAssetId === account.id)));
   const trend = accountHistory(account, transactions);
@@ -37,6 +37,7 @@ export function AccountDetail({ account, transactions, categories, onBack, onMen
         {account.archived && <Text style={styles.meta}>Archived account</Text>}
         {!account.archived && <TextAction icon="edit" label="Reconcile / Adjust Balance" onPress={onAdjust} />}
       </View>
+      {children}
       {!account.archived && <PrimaryButton icon="plus" label="Record transaction" onPress={onRecord} />}
       <View style={styles.section}>
         <SectionHeader title="Activity" />

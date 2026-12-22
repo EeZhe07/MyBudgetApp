@@ -23,6 +23,7 @@ import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, creat
   paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
 import { awaitingPayment, nextRecurringDay, postDueRules } from './lib/budget-recurring';
 import { createIgnoredList, findSubscriptions } from './lib/budget-subscriptions';
+import { cardPayment, cardsDue, lastPaidFrom, tracksPayment } from './lib/budget-cards';
 import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
 import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
@@ -40,6 +41,7 @@ import IconPicker from './screens/IconPicker';
 import PocketSheet from './screens/PocketSheet';
 import ScheduledTransactions from './screens/ScheduledTransactions';
 import { AccountDetail, GoalDetail, Receipt } from './screens/BudgetDetails';
+import { CardPaymentPanel, CardPaymentSheet } from './screens/CardPayment';
 import { currentLedger, dailyAllowances, periodBounds, periodTotals } from './lib/budget-insights';
 import BudgetHome, { BudgetNavigation, SavingsGoals } from './screens/BudgetHome';
 import TransactionEntry, { PaymentInbox } from './screens/TransactionEntry';
@@ -219,6 +221,7 @@ function BudgetApp() {
   const [recurringRules, setRecurringRules] = useState([]);
   const [ignoredSubscriptions, setIgnoredSubscriptions] = useState([]);
   const [reminderIssue, setReminderIssue] = useState('');
+  const [cardEditorId, setCardEditorId] = useState(null);
   const [assets, setAssets] = useState([]);
   const [goals, setGoals] = useState([]);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
@@ -373,6 +376,10 @@ function BudgetApp() {
   const categoryRules = Object.fromEntries(['expense', 'income'].flatMap(type =>
     categories[type].flatMap(c => (Array.isArray(c.helperConcepts) ? c.helperConcepts : []).map(word => [type + ':' + word, c.id]))));
   const activeAsset = assets.find(asset => asset.id === activeAssetId);
+  const editedCard = cardEditorId == null ? null : assets.find(asset => asset.id === cardEditorId);
+  const activeCardPayment = useMemo(() => tracksPayment(activeAsset) ? cardPayment(activeAsset, transactions, reviewDay) : null,
+    [activeAsset, transactions, reviewDay]);
+  const cardNotices = useMemo(() => cardsDue(assets, transactions, reviewDay), [assets, transactions, reviewDay]);
   const activeGoal = goals.find(goal => goal.id === activeGoalId);
   const activeTransaction = transactions.find(entry => entry.id === receiptRoute?.id);
   const activePaymentDraft = drafts.find(draft => draft.id === draftId);
@@ -626,14 +633,14 @@ function BudgetApp() {
   useEffect(() => {
     if (storageStatus !== 'ready') return;
     let current = true;
-    const sync = () => syncBudgetReminders(recurringRules, assets).then(available => {
+    const sync = () => syncBudgetReminders(recurringRules, assets, transactions).then(available => {
       if (current) setReminderIssue(available === false ? 'Allow notifications in device settings to receive reminders.'
         : available === 'unavailable' ? 'This build does not have local notifications available.' : '');
     }).catch(() => { if (current) setReminderIssue('Could not schedule reminders. Open this screen again to retry.'); });
     sync();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => { current = false; subscription.remove(); };
-  }, [storageStatus, recurringRules, assets, viewingRecurring]);
+  }, [storageStatus, recurringRules, assets, transactions, viewingRecurring]);
 
   // Repeated payments that could be a schedule. "Not a subscription" is remembered on this phone.
   const ignoredList = useMemo(() => createIgnoredList({
@@ -836,6 +843,9 @@ function BudgetApp() {
       setCurrentPage('budget');
     } else if (route === 'review-monthly') {
       openReport('monthly');
+    } else if (route.startsWith('account:')) {
+      const account = assets.find(asset => 'account:' + asset.id === route);
+      if (account) { setActiveAssetId(account.id); setCurrentPage('asset_detail'); }
     }
   };
   useEffect(() => onNotificationRoute(route => openRoute.current?.(route)), []);
@@ -1230,6 +1240,39 @@ function BudgetApp() {
     setAdjustingAsset(adjust);
     if (adjust) setTransactionDate(today);
     setAssetModalVisible(true);
+  };
+
+  const saveCard = async (accountId, card) => {
+    if (savingTransaction.current) return;
+    savingTransaction.current = true;
+    try {
+      if (card?.reminderDays != null) await requestReminderPermission().catch(() => false);
+      const updated = assets.map(asset => {
+        if (asset.id !== accountId) return asset;
+        const { card: previous, ...account } = asset;
+        return card ? { ...account, card } : account;
+      });
+      if (!await saveAssets(updated)) return;
+      setAssets(updated);
+      setCardEditorId(null);
+    } finally {
+      savingTransaction.current = false;
+    }
+  };
+
+  // Opens a transfer into the card for what is left to pay. It only records a payment you make elsewhere.
+  const recordCardPayment = (account, remaining) => {
+    if (savingTransaction.current) return;
+    const live = assets.filter(asset => !asset.archived && asset.id !== account.id);
+    const source = lastPaidFrom(account.id, transactions, assets) ??
+      (live.find(asset => asset.id === lastUsedAssetId.current && asset.accountType !== 'liability') ??
+        live.find(asset => asset.accountType !== 'liability'))?.id ?? null;
+    openNewTransaction(null, source);
+    setType('transfer');
+    setAmount(remaining > 0 ? remaining.toFixed(2) : '');
+    setNote(account.name + ' payment');
+    setSelectedAssetId(source);
+    setToAssetId(account.id);
   };
 
   const handleAddAsset = async () => {
@@ -1856,6 +1899,7 @@ function BudgetApp() {
                 onMonth={() => setMonthModalVisible(true)}
                 onBudget={() => setCurrentPage('budget')}
                 onActivity={() => openActivity()}
+                cards={cardNotices} onCard={account => { setActiveAssetId(account.id); setCurrentPage('asset_detail'); }}
                 onInbox={openInbox} onRecord={() => openNewTransaction()}
                 onTransaction={openReceipt} recordActions={recordActions}
                 onGoals={() => setCurrentPage('goals')}
@@ -1917,7 +1961,13 @@ function BudgetApp() {
               <AccountDetail account={posted.assets.find(asset => asset.id === activeAsset.id)} transactions={posted.transactions} categories={categories}
                 onBack={() => setCurrentPage('assets')} onMenu={() => accountMenu(activeAsset)}
                 onRecord={() => openNewTransaction(null, activeAsset.id)} onAdjust={() => openEditAsset(activeAsset, true)}
-                onReceipt={openReceipt} recordActions={recordActions} />
+                onReceipt={openReceipt} recordActions={recordActions}>
+                {!activeAsset.archived && (activeAsset.card || activeAsset.accountType === 'liability' || activeAsset.balance < 0) && (
+                  <CardPaymentPanel account={activeAsset} payment={activeCardPayment} reminderIssue={reminderIssue}
+                    onRecord={() => recordCardPayment(activeAsset, activeCardPayment.remaining)} onEdit={() => setCardEditorId(activeAsset.id)}
+                    onReminderSettings={Platform.OS !== 'web' ? () => Linking.openSettings() : undefined} />
+                )}
+              </AccountDetail>
             </View>
           )}
           {activeGoal && (currentPage === 'goal_detail' || (currentPage === 'transaction_detail' && receiptBack === 'goal_detail')) && (
@@ -1968,6 +2018,10 @@ function BudgetApp() {
           onSave={rows => helperBatch(rows.map(r => ({ ...r })), null)} onUndo={ids => helperBatch(null, ids)}
           onSaveImport={importBatch}
           onEdit={entry => { setHelper(null); openEditTransactionModal(entry); }} />}
+        {editedCard && (
+          <CardPaymentSheet account={editedCard} transactions={transactions} today={reviewDay} onClose={() => setCardEditorId(null)}
+            onSave={card => saveCard(editedCard.id, card)} onRemove={() => saveCard(editedCard.id, null)} />
+        )}
         {assetModalVisible && (
           <PocketSheet compact title={adjustingAsset ? 'Adjust balance' : editingAssetId != null ? 'Edit account' : 'New account'}
             onClose={closeAccountSheet}
