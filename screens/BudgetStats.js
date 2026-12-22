@@ -77,7 +77,7 @@ export default function BudgetStats({
       </View>
 
       <View style={styles.summary}>
-        <JournalPaper from="#E2EEE3" to="#FFF0D9" />
+        <JournalPaper wash="stats" />
         <View style={styles.metrics}>
           {activityTypes.map(([type, label]) => (
             <View key={type} style={styles.grow}>

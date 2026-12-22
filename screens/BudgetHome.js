@@ -18,7 +18,7 @@ export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
   return (
     <View style={[styles.navShell, { marginBottom: inset + 10 }]}>
     <View style={styles.nav}>
-      <JournalPaper from="#E9E1D8" to="#FFFEFB" />
+      <JournalPaper wash="nav" />
       {tabs.map(([id, label, icon]) => {
         const active = id === parent;
         return (
@@ -66,7 +66,7 @@ export default function BudgetHome({
           <View style={styles.goalShortcut}><TextAction label="Savings goals" icon="goal" onPress={onGoals} /></View>
         </View>
         <View style={styles.summary}>
-          <JournalPaper from="#F4CCAB" to="#FFE9BE" grid />
+          <JournalPaper wash="home" grid />
           <View style={styles.coverTop}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Choose month, ' + monthLabel} onPress={onMonth} style={styles.month}>
             <PocketIcon name="calendar" size={17} color={pocket.action} />

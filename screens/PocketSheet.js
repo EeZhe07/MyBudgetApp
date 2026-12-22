@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './PocketText';
-import { PocketIcon, pocket, useReducedMotion } from './budgetUi';
+import { PocketIcon, useReducedMotion } from './budgetUi';
+import { themedStyles } from './theme';
 
 export default function PocketSheet({ title, onClose, children, footer, compact = false, half = false, aboveKeyboard = false }) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
@@ -45,13 +47,13 @@ export default function PocketSheet({ title, onClose, children, footer, compact 
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#2F29266E' },
-  sheet: { backgroundColor: pocket.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 16 },
+const useStyles = themedStyles(colors => ({
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
+  sheet: { backgroundColor: colors.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 16 },
   full: { height: '96%' },
   compact: { maxHeight: '94%', flexShrink: 1 },
-  handle: { width: 34, height: 4, borderRadius: 3, alignSelf: 'center', marginTop: 8, backgroundColor: pocket.line },
+  handle: { width: 34, height: 4, borderRadius: 3, alignSelf: 'center', marginTop: 8, backgroundColor: colors.line },
   header: { minHeight: 49, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { flex: 1, color: pocket.ink, fontSize: 21, fontWeight: '800', letterSpacing: -0.4 },
-  close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.white, borderRadius: 8 },
-});
+  title: { flex: 1, color: colors.ink, fontSize: 21, fontWeight: '800', letterSpacing: -0.4 },
+  close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderRadius: 8 },
+}));

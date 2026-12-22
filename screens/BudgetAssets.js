@@ -25,7 +25,7 @@ export default function BudgetAssets({ accounts, goals, transactions, onAdd, onA
       <ScreenTitle>Assets</ScreenTitle>
       {(accounts.length > 0 || goals.length > 0) && (
         <View style={[pocketLayout.card, styles.panel, styles.balanceCover]}>
-          <JournalPaper from="#D1E6D7" to="#F1F3DE" grid />
+          <JournalPaper wash="assets" grid />
           <Text style={styles.caption}>Net worth</Text>
           <Text style={[pocketLayout.amount, styles.heroValue]}>{money(overview.netWorth)}</Text>
 

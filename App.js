@@ -1,4 +1,3 @@
-import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View, TouchableOpacity, ScrollView, Platform, Modal, KeyboardAvoidingView, Alert, Image, Linking, BackHandler, AppState, Keyboard, StatusBar as NativeStatusBar } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -48,6 +47,7 @@ import TransactionEntry, { PaymentInbox } from './screens/TransactionEntry';
 import { IdentityIcon, PocketIcon, TextAction, categoryLabel, dateLabel, groupTransactions, isTngAccount, money,
   pocket, pocketLayout, useReducedMotion } from './screens/budgetUi';
 import { BudgetLimit, DatePicker, FilterPicker, MonthPicker, NewCategory } from './screens/BudgetPickers';
+import { ThemeProvider } from './screens/theme';
 
 const tngCapture = Platform.OS === 'android' ? requireOptionalNativeModule('TngCapture') : null;
 const ILMU_KEY_NAME = 'ilmu-api-key';
@@ -106,7 +106,9 @@ const CustomAlert = ({ visible, title, message, buttons, onClose, reduced }) => 
 export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <BudgetApp />
+      <ThemeProvider>
+        <BudgetApp />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
@@ -1881,7 +1883,6 @@ function BudgetApp() {
     <View style={styles.container}>
       <SafeAreaView style={{ flex: 1, paddingTop: androidTopInset }}
         edges={Platform.OS === 'android' ? ['left', 'right'] : ['top', 'left', 'right']}>
-        <StatusBar style="dark" />
         {importPageVisible ? (
           <ImportTransactions assets={assets} categories={categories} transactions={transactions}
             defaultAccountId={defaultAccount?.id} initialFile={importPendingFile?.file} initialMessage={importPendingFile?.message}

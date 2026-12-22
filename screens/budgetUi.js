@@ -3,17 +3,15 @@ import { AccessibilityInfo, Animated, PanResponder, Platform, StyleSheet, Toucha
 import { Text } from './PocketText';
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import { iconCatalog } from '../assets/lucide-icons';
-import { categoryAppearance, categoryPresets, pastelSwatches } from '../lib/budget-icons';
+import { categoryAppearance, categoryPresets } from '../lib/budget-icons';
 import { accountMovement, formatMoney as money, localDay, transactionDay } from '../lib/budget-store';
+import { lightColors } from '../lib/theme-colors';
+import { themedStyles, useTheme } from './theme';
 
 export { money };
 
-export const pocket = {
-  paper: '#FBF5ED', white: '#FFFDF9', ink: '#342D32', muted: '#645B60',
-  line: '#E7DCD1', action: '#22594F', blush: '#F8E2DE', peach: '#FBE7CF',
-  green: '#396348', danger: '#9F3A43', lavender: '#EDE4F4', mint: '#E1EFE5',
-  expense: '#C84B31', income: '#1E6F50', transfer: '#5C6B73',
-};
+// Light colours for the screens that do not read the theme yet.
+export const pocket = { ...lightColors, white: lightColors.surface };
 
 export const journalSerif = Platform.select({ ios: 'Georgia', default: 'serif' });
 
@@ -60,10 +58,11 @@ const drawings = {
   refresh: 'M20 10a8 8 0 1 0-2 8m2-14v6h-6',
 };
 
-export function PocketIcon({ name, size = 22, color = pocket.ink }) {
+export function PocketIcon({ name, size = 22, color }) {
+  const { colors } = useTheme();
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
-      <Path d={drawings[name]} fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d={drawings[name]} fill="none" stroke={color ?? colors.ink} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -76,8 +75,10 @@ export function IdentityIcon({ iconKey, color, size = 22 }) {
 }
 
 export function IdentityBadge({ appearance, size = 40 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { iconKey, colorKey } = appearance;
-  const { fill, ink } = pastelSwatches[colorKey];
+  const { fill, ink } = colors.swatches[colorKey];
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.badge, { width: size, height: size, borderRadius: Math.min(12, size * 0.3), backgroundColor: fill }]}>
@@ -87,11 +88,13 @@ export function IdentityBadge({ appearance, size = 40 }) {
 }
 
 export function PageHeader({ icon, title, action, symbol, tint, appearance }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <View style={styles.pageHeader}>
       <View style={styles.pageHeading}>
         {appearance ? <IdentityBadge appearance={appearance} /> : icon && <View style={[styles.pageIcon, tint && { backgroundColor: tint }]}>
-          {symbol ? <Text style={styles.customIcon}>{symbol}</Text> : <PocketIcon name={icon} size={20} color={pocket.action} />}
+          {symbol ? <Text style={styles.customIcon}>{symbol}</Text> : <PocketIcon name={icon} size={20} color={colors.action} />}
         </View>}
         <Text style={styles.pageTitle} accessibilityRole="header">{title}</Text>
       </View>
@@ -101,10 +104,12 @@ export function PageHeader({ icon, title, action, symbol, tint, appearance }) {
 }
 
 export function ScreenTitle({ children }) {
+  const styles = useStyles();
   return <Text style={styles.screenTitle} accessibilityRole="header">{children}</Text>;
 }
 
 export function SectionHeader({ title, action }) {
+  const styles = useStyles();
   return (
     <View style={styles.sectionHeader}>
       <Text style={styles.sectionTitle} accessibilityRole="header">{title}</Text>
@@ -114,28 +119,35 @@ export function SectionHeader({ title, action }) {
 }
 
 export function TextAction({ icon, label, onPress, labelStyle }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <TouchableOpacity accessibilityRole="button" onPress={onPress} style={styles.textAction}>
-      {icon && <PocketIcon name={icon} size={16} color={pocket.action} />}
+      {icon && <PocketIcon name={icon} size={16} color={colors.action} />}
       <Text style={[styles.actionLabel, labelStyle]}>{label}</Text>
     </TouchableOpacity>
   );
 }
 
 export function PrimaryButton({ icon, label, onPress }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <TouchableOpacity accessibilityRole="button" onPress={onPress} style={styles.primary}>
-      {icon && <PocketIcon name={icon} size={20} color={pocket.white} />}
+      {icon && <PocketIcon name={icon} size={20} color={colors.onFill} />}
       <Text style={styles.primaryText}>{label}</Text>
     </TouchableOpacity>
   );
 }
 
 export function MoneyText({ value, style, ...props }) {
+  const pocketLayout = usePocketLayout();
   return <Text {...props} style={[pocketLayout.amount, style]}>{money(value)}</Text>;
 }
 
 export function EmptyState({ title, description }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   return (
     <View style={[pocketLayout.card, styles.empty]}>
       <Text style={styles.rowTitle}>{title}</Text>
@@ -171,7 +183,9 @@ export function isTngAccount(name) {
 }
 
 function WalletBadge({ name }) {
-  const color = isTngAccount(name) ? '#3679B0' : /^maybank\b/i.test(name.trim()) ? '#B28114' : pocket.transfer;
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const color = isTngAccount(name) ? colors.tngDot : /^maybank\b/i.test(name.trim()) ? colors.maybankDot : colors.transfer;
   return (
     <View style={styles.walletBadge}>
       <View style={[styles.walletDot, { backgroundColor: color }]} />
@@ -183,6 +197,8 @@ function WalletBadge({ name }) {
 const swipeButtonWidth = 66;
 
 function SwipeLedgerRow({ children, onOpen, onCopy, onDelete, openSwipe, reduced }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [position] = useState(() => new Animated.Value(0));
   const [tray, setTray] = useState('closed');
   const offset = useRef(0);
@@ -232,8 +248,8 @@ function SwipeLedgerRow({ children, onOpen, onCopy, onDelete, openSwipe, reduced
     action();
   };
   const actions = [
-    ...(onCopy ? [{ name: 'copy', label: 'Copy', color: pocket.action, handler: onCopy }] : []),
-    { name: 'trash', label: 'Delete', color: pocket.danger, handler: onDelete },
+    ...(onCopy ? [{ name: 'copy', label: 'Copy', color: colors.action, handler: onCopy }] : []),
+    { name: 'trash', label: 'Delete', color: colors.danger, handler: onDelete },
   ];
 
   return (
@@ -244,7 +260,7 @@ function SwipeLedgerRow({ children, onOpen, onCopy, onDelete, openSwipe, reduced
           {actions.map(({ name, label, color, handler }) => (
             <TouchableOpacity key={name} accessibilityRole="button" accessibilityLabel={label + ' transaction'}
               onPress={() => run(handler)} style={[styles.swipeButton, { backgroundColor: color }]}>
-              <PocketIcon name={name} size={18} color={pocket.white} />
+              <PocketIcon name={name} size={18} color={colors.onFill} />
               <Text style={styles.swipeLabel}>{label}</Text>
             </TouchableOpacity>
           ))}
@@ -266,6 +282,9 @@ function SwipeLedgerRow({ children, onOpen, onCopy, onDelete, openSwipe, reduced
 }
 
 export function LedgerGroup({ day, entries, categories, accountId, goalId, onOpen, recordActions, showTimes = false }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   return (
     <View>
       <Text style={styles.groupLabel}>{dateLabel(day)}</Text>
@@ -296,7 +315,7 @@ export function LedgerGroup({ day, entries, categories, accountId, goalId, onOpe
                 </View>
               )}
             </View>
-            <Text style={[pocketLayout.amount, styles.rowAmount, { color: pocket[entry.type] ?? pocket.ink }]}>{amount}</Text>
+            <Text style={[pocketLayout.amount, styles.rowAmount, { color: colors[entry.type] ?? colors.ink }]}>{amount}</Text>
           </SwipeLedgerRow>
         );
       })}
@@ -305,6 +324,8 @@ export function LedgerGroup({ day, entries, categories, accountId, goalId, onOpe
 }
 
 export function LedgerList({ groups, ...props }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   return (
     <View style={[pocketLayout.card, styles.ledger]}>
       {groups.map(([day, entries]) => <LedgerGroup key={day} day={day} entries={entries} {...props} />)}
@@ -312,14 +333,16 @@ export function LedgerList({ groups, ...props }) {
   );
 }
 
-export const pocketLayout = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: pocket.paper },
+const layout = colors => ({
+  screen: { flex: 1, backgroundColor: colors.paper },
   content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, gap: 16 },
   navClearance: { paddingBottom: 92 },
-  card: { backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 20 },
-  amount: { color: pocket.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  card: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 20 },
+  amount: { color: colors.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
   figures: { fontVariant: ['tabular-nums'] },
 });
+export const usePocketLayout = themedStyles(layout);
+export const pocketLayout = StyleSheet.create(layout(lightColors));
 
 export function categoryLabel(category, id = category?.id) {
   const name = category?.name;
@@ -349,35 +372,35 @@ export function CategoryBadge({ category, entry, size }) {
   return <IdentityBadge appearance={categoryAppearance(category, entry)} size={size} />;
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   badge: { alignItems: 'center', justifyContent: 'center' },
-  customIcon: { fontSize: 18, color: pocket.ink },
+  customIcon: { fontSize: 18, color: colors.ink },
   pageHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
   pageHeading: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  pageIcon: { width: 38, height: 38, borderRadius: 12, borderBottomLeftRadius: 4, transform: [{ rotate: '-6deg' }], backgroundColor: pocket.peach, alignItems: 'center', justifyContent: 'center' },
-  pageTitle: { color: pocket.ink, flexShrink: 1, fontSize: 32, fontFamily: journalSerif, fontStyle: 'italic', letterSpacing: -1 },
-  screenTitle: { color: pocket.ink, fontSize: 38, fontFamily: journalSerif, fontStyle: 'italic', letterSpacing: -1.5 },
+  pageIcon: { width: 38, height: 38, borderRadius: 12, borderBottomLeftRadius: 4, transform: [{ rotate: '-6deg' }], backgroundColor: colors.peach, alignItems: 'center', justifyContent: 'center' },
+  pageTitle: { color: colors.ink, flexShrink: 1, fontSize: 32, fontFamily: journalSerif, fontStyle: 'italic', letterSpacing: -1 },
+  screenTitle: { color: colors.ink, fontSize: 38, fontFamily: journalSerif, fontStyle: 'italic', letterSpacing: -1.5 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6, minHeight: 33 },
-  sectionTitle: { color: pocket.ink, flexShrink: 1, fontSize: 23, fontFamily: journalSerif, letterSpacing: -0.6 },
+  sectionTitle: { color: colors.ink, flexShrink: 1, fontSize: 23, fontFamily: journalSerif, letterSpacing: -0.6 },
   textAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
-  actionLabel: { color: pocket.action, fontWeight: '600', fontSize: 14, flexShrink: 1 },
-  primary: { minHeight: 48, borderRadius: 24, backgroundColor: pocket.action, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 20 },
-  primaryText: { color: pocket.white, fontSize: 16, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  actionLabel: { color: colors.action, fontWeight: '600', fontSize: 14, flexShrink: 1 },
+  primary: { minHeight: 48, borderRadius: 24, backgroundColor: colors.action, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 20 },
+  primaryText: { color: colors.onFill, fontSize: 16, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   empty: { padding: 16, gap: 4 },
   ledger: { paddingHorizontal: 12, paddingBottom: 2 },
-  groupLabel: { color: pocket.muted, fontSize: 14, fontWeight: '500', paddingTop: 12, paddingBottom: 8 },
-  swipeRow: { overflow: 'hidden', borderTopWidth: StyleSheet.hairlineWidth, borderColor: pocket.line },
+  groupLabel: { color: colors.muted, fontSize: 14, fontWeight: '500', paddingTop: 12, paddingBottom: 8 },
+  swipeRow: { overflow: 'hidden', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   swipeTray: { position: 'absolute', right: 0, top: 4, bottom: 4, flexDirection: 'row', borderRadius: 12, overflow: 'hidden' },
   swipeButton: { width: swipeButtonWidth, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  swipeLabel: { color: pocket.white, fontSize: 12, fontWeight: '600', textAlign: 'center' },
-  ledgerRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 8, backgroundColor: pocket.white },
+  swipeLabel: { color: colors.onFill, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  ledgerRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 8, backgroundColor: colors.surface },
   rowDetails: { flex: 1, gap: 2 },
-  rowTitle: { color: pocket.ink, fontSize: 16, fontWeight: '600' },
-  meta: { color: pocket.muted, fontSize: 14 },
+  rowTitle: { color: colors.ink, fontSize: 16, fontWeight: '600' },
+  meta: { color: colors.muted, fontSize: 14 },
   rowMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   metaPart: { flexShrink: 1 },
-  walletBadge: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 4, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: pocket.paper },
+  walletBadge: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 4, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: colors.paper },
   walletDot: { width: 6, height: 6, borderRadius: 3 },
-  walletName: { color: pocket.muted, fontSize: 12, flexShrink: 1 },
+  walletName: { color: colors.muted, fontSize: 12, flexShrink: 1 },
   rowAmount: { maxWidth: '45%', fontSize: 16, textAlign: 'right' },
-});
+}));
