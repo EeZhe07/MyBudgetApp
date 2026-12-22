@@ -22,7 +22,7 @@ import { budgetStore } from './lib/budget-db';
 import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, createLedgerLoader, localDay, netExpense, reimbursementIssue, repaymentBalance,
   paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
 import { awaitingPayment, nextRecurringDay, postDueRules } from './lib/budget-recurring';
-import { findSubscriptions } from './lib/budget-subscriptions';
+import { createIgnoredList, findSubscriptions } from './lib/budget-subscriptions';
 import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
 import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
@@ -636,20 +636,25 @@ function BudgetApp() {
   }, [storageStatus, recurringRules, assets, viewingRecurring]);
 
   // Repeated payments that could be a schedule. "Not a subscription" is remembered on this phone.
-  useEffect(() => {
-    AsyncStorage.getItem('ignored-subscriptions').then(value => {
-      const saved = JSON.parse(value ?? '[]');
-      if (Array.isArray(saved)) setIgnoredSubscriptions(saved);
-    }).catch(() => {});
-  }, []);
+  const ignoredList = useMemo(() => createIgnoredList({
+    read: async () => {
+      const value = await AsyncStorage.getItem('ignored-subscriptions');
+      try { return JSON.parse(value ?? '[]'); } catch { return []; }
+    },
+    write: keys => AsyncStorage.setItem('ignored-subscriptions', JSON.stringify(keys)),
+  }), []);
   const lookingAtSchedules = viewingRecurring || currentPage === 'settings';
+  // Loads once; if that fails, it tries again the next time these screens open.
+  useEffect(() => {
+    if (lookingAtSchedules) ignoredList.load().then(setIgnoredSubscriptions).catch(() => {});
+  }, [lookingAtSchedules]);
   const subscriptions = useMemo(() => lookingAtSchedules
     ? findSubscriptions({ transactions, recurringRules, assets, categories, ignored: ignoredSubscriptions }) : [],
   [lookingAtSchedules, transactions, recurringRules, assets, categories, ignoredSubscriptions]);
   const ignoreSubscription = item => {
-    const next = [...ignoredSubscriptions, item.key];
-    setIgnoredSubscriptions(next);
-    AsyncStorage.setItem('ignored-subscriptions', JSON.stringify(next)).catch(() => {});
+    const saved = ignoredList.add(item.key);
+    setIgnoredSubscriptions(ignoredList.keys());
+    saved.catch(() => showAlert('Could not save this choice', item.title + ' may be suggested again after you restart the app.'));
   };
   const dueSchedules = lookingAtSchedules ? recurringRules.filter(rule => awaitingPayment(rule)).length : 0;
   const scheduleNote = [dueSchedules && dueSchedules + (dueSchedules === 1 ? ' payment due' : ' payments due'),

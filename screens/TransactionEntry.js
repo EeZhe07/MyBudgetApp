@@ -3,6 +3,7 @@ import { Keyboard, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDime
 import { Text, TextInput } from './PocketText';
 import PocketSheet from './PocketSheet';
 import { localDay, paymentSources, transactionDay } from '../lib/budget-store';
+import { uncertainDuplicate } from '../lib/capture-memory';
 import { IdentityBadge, PocketIcon, TextAction, categoryLabel, money, pocket } from './budgetUi';
 import { accountAppearance, categoryAppearance, pastelSwatches } from '../lib/budget-icons';
 
@@ -371,9 +372,10 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
             )}
             {suggestion.rememberedCategory && !duplicate && <Text style={styles.muted}>Category from your last payment here</Text>}
             {duplicate && <Text style={styles.draftWarn}>
-              Looks like you already recorded this: {duplicate.title || 'a record'} ({duplicate.assetName}) {transactionDay(duplicate.date) === localDay(new Date(draft.postedAt))
+              {uncertainDuplicate(draft, duplicate) ? 'Same amount as a scheduled payment. Is this ' : 'Looks like you already recorded this: '}
+              {duplicate.title || 'a record'} ({duplicate.assetName}) {transactionDay(duplicate.date) === localDay(new Date(draft.postedAt))
                 ? 'at ' + new Date(duplicate.date).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit' })
-                : 'on ' + new Date(duplicate.date).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' })}.
+                : 'on ' + new Date(duplicate.date).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' })}{uncertainDuplicate(draft, duplicate) ? '?' : '.'}
             </Text>}
             <View style={[styles.saveRow, styles.draftActions]} accessibilityState={{ busy: busy === draft.id }}>
               {duplicate ? <>

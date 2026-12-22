@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { awaitingPayment, nextRecurringDay, postDueRules, upcomingReminders } from '../lib/budget-recurring.js';
-import { findLedgerDuplicate } from '../lib/capture-memory.js';
+import { findLedgerDuplicate, uncertainDuplicate } from '../lib/capture-memory.js';
 import { readBackup } from '../lib/budget-store.js';
-import { findSubscriptions } from '../lib/budget-subscriptions.js';
+import { createIgnoredList, findSubscriptions } from '../lib/budget-subscriptions.js';
 
 const categories = { expense: [{ id: 'fun', name: 'Fun' }, { id: 'housing', name: 'Housing' }], income: [] };
 const assets = [{ id: 1, name: 'Bank', balance: 100 }, { id: 2, name: 'TNG', balance: 0 }];
@@ -131,7 +131,6 @@ test('ordinary spending, stopped payments and covered ones are not suggested', (
   assert.equal(find(entries, { assets: [{ ...assets[0], archived: true }] }).length, 0);
   assert.equal(find(entries, { recurringRules: [spotify] }).length, 0, 'already scheduled');
   assert.equal(find(entries, { ignored: [find(entries)[0].key] }).length, 0, 'marked not a subscription');
-  assert.equal(find(entries.map(entry => ({ ...entry, recurringRuleId: 'gone' }))).length, 0);
 });
 
 test('two plans at one shop are found among other purchases there', () => {
@@ -139,6 +138,87 @@ test('two plans at one shop are found among other purchases there', () => {
   const entries = [...plans, paid('2026-12-10', { title: 'Apple', amount: -300 })];
   assert.deepEqual(find(entries).map(item => item.amount).sort((a, b) => a - b), [4.9, 15.9]);
   assert.deepEqual(find(entries, { recurringRules: [{ ...spotify, title: 'Apple' }] }).map(item => item.amount), [4.9]);
+});
+
+test('a second plan is suggested once the first one is scheduled', () => {
+  const linked = monthly.map(day => paid(day, { title: 'Apple', recurringRuleId: 'r' }));
+  const second = monthly.map(day => paid(day, { title: 'Apple', amount: -4.9 }));
+  const apple = { ...spotify, title: 'Apple' };
+  assert.deepEqual(find([...linked, ...second], { recurringRules: [apple] }).map(item => item.amount), [4.9]);
+  assert.equal(find([...linked, ...second], { recurringRules: [{ ...apple, autoRecord: false }] }).length, 0, 'a waiting schedule takes any amount');
+});
+
+test('payments linked to a deleted schedule count again, but not what it recorded itself', () => {
+  const linked = monthly.map(day => paid(day, { recurringRuleId: 'gone' }));
+  assert.equal(find(linked).length, 1);
+  assert.equal(find(linked, { recurringRules: [{ ...spotify, id: 'gone', title: 'Music' }] }).length, 0);
+  assert.equal(find(linked.map(entry => ({ ...entry, id: 'recurring:gone:' + entry.date }))).length, 0);
+  assert.equal(find(linked.map(entry => ({ ...entry, id: 'recurring:gone:' + entry.date, paymentDraftId: 'a' }))).length, 1);
+});
+
+test('month-end and leap-day payments keep their original day', () => {
+  const on = (days, today) => findSubscriptions({ transactions: days.map(day => paid(day)), assets, categories }, today)[0];
+  const february = on(['2026-12-31', '2027-01-31', '2027-02-28'], new Date(2027, 2, 5));
+  assert.deepEqual([february.startDay, february.nextDay], ['2027-01-31', '2027-03-31']);
+  const always28 = on(['2026-12-28', '2027-01-28', '2027-02-28'], new Date(2027, 2, 5));
+  assert.deepEqual([always28.startDay, always28.nextDay], ['2027-02-28', '2027-03-28']);
+  const leap = on(['2024-02-29', '2025-02-28', '2026-02-28', '2027-02-28'], new Date(2027, 2, 5));
+  assert.deepEqual([leap.startDay, leap.nextDay], ['2024-02-29', '2028-02-29']);
+});
+
+test('a suggestion uses the latest category for the merchant in any account', () => {
+  const entries = [...monthly.map(day => paid(day)), paid('2026-12-20', { assetId: 2, categoryId: 'housing' })];
+  const [item] = find(entries);
+  assert.deepEqual([item.assetId, item.categoryId], [1, 'housing']);
+});
+
+test('a payment entered for a later date holds the schedule until then', () => {
+  const later = paid('2026-12-07');
+  assert.equal(post(spotify, [later]), null);
+  const arrived = post(spotify, [later], new Date(2026, 11, 7, 12));
+  assert.deepEqual(arrived.transactions, [{ ...later, recurringRuleId: 'r' }]);
+  assert.equal(post(spotify, []).transactions.length, 1, 'removing it lets the schedule record the payment');
+  const today = paid('2026-12-03');
+  assert.equal(post(spotify, [later, today]).transactions.find(entry => entry.recurringRuleId === 'r').id, today.id);
+});
+
+test('an alert with another name than the scheduled record is a question, not a match', () => {
+  const { transactions } = post(spotify, []);
+  const alert = merchant => ({ type: 'expense', amountSen: 1590, merchant, postedAt: new Date(2026, 11, 6).getTime() });
+  assert.equal(uncertainDuplicate(alert('SPOTIFY AB'), transactions[0]), false);
+  assert.equal(uncertainDuplicate(alert('Demo Cafe'), transactions[0]), true);
+  assert.equal(uncertainDuplicate(alert(null), transactions[0]), true);
+  assert.equal(uncertainDuplicate(alert('Demo Cafe'), paid('2026-12-06')), false, 'records you typed in are unchanged');
+  const other = { ...transactions[0], id: 'recurring:x:2026-12-06', title: 'Demo Cafe', date: '2026-12-08' };
+  assert.equal(findLedgerDuplicate(alert('Demo Cafe'), [...transactions, other], 1), other, 'a matching name comes first');
+});
+
+test('dismissed suggestions survive quick taps, slow loading and storage errors', async () => {
+  let stored = ['old'];
+  let failing = false;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const list = createIgnoredList({ read: async () => { await gate; return stored; },
+    write: async keys => { if (failing) throw new Error('full'); stored = keys; } });
+  const loaded = list.load();
+  const saves = [list.add('a'), list.add('b')];
+  assert.deepEqual(list.keys(), ['a', 'b'], 'hidden straight away');
+  release();
+  await Promise.all(saves);
+  assert.deepEqual([...stored].sort(), ['a', 'b', 'old']);
+  assert.equal((await loaded).includes('a'), true);
+  failing = true;
+  await assert.rejects(list.add('c'), /full/);
+  failing = false;
+  await list.add('d');
+  assert.deepEqual([...stored].sort(), ['a', 'b', 'c', 'd', 'old'], 'the next save includes the one that failed');
+
+  let reads = 0;
+  let written = null;
+  const broken = createIgnoredList({ read: async () => { if (!reads++) throw new Error('busy'); return ['old']; }, write: async keys => { written = keys; } });
+  await assert.rejects(broken.add('a'), /busy/);
+  assert.equal(written, null, 'an unread list is not overwritten');
+  assert.deepEqual((await broken.load()).sort(), ['a', 'old']);
 });
 
 test('a suggestion can be saved as a schedule and does not record the last payment twice', () => {
