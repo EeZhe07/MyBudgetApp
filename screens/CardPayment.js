@@ -1,14 +1,17 @@
 import React, { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import PocketSheet from './PocketSheet';
 import { cardPayment, dueText } from '../lib/budget-cards';
 import { cents } from '../lib/budget-store';
-import { MoneyText, PrimaryButton, SectionHeader, TextAction, money, pocket, pocketLayout } from './budgetUi';
+import { MoneyText, PrimaryButton, SectionHeader, TextAction, money, usePocketLayout } from './budgetUi';
+import { themedStyles, useTheme } from './theme';
 
 const longDay = day => new Date(day + 'T12:00:00').toLocaleDateString('en-MY', { day: 'numeric', month: 'long' });
 
 export function CardPaymentPanel({ account, payment, reminderIssue, onRecord, onEdit, onReminderSettings }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   if (!payment) return <TextAction icon="calendar" label="Set statement and due dates" onPress={onEdit} />;
   const { statement, amount, corrected, paid, remaining, daysLeft, nextStatement } = payment;
   const late = daysLeft < 0;
@@ -49,6 +52,9 @@ export function CardPaymentPanel({ account, payment, reminderIssue, onRecord, on
 const validDay = text => /^\d{1,2}$/.test(text) && Number(text) >= 1 && Number(text) <= 31;
 
 export function CardPaymentSheet({ account, transactions, today, onSave, onRemove, onClose }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const { card } = account;
   const [statementDay, setStatementDay] = useState(card ? String(card.statementDay) : '');
   const [dueDay, setDueDay] = useState(card ? String(card.dueDay) : '');
@@ -85,12 +91,12 @@ export function CardPaymentSheet({ account, transactions, today, onSave, onRemov
           <View style={styles.field}>
             <Text style={styles.label}>Statement day</Text>
             <TextInput accessibilityLabel="Statement day of the month" style={[styles.input, pocketLayout.figures]} value={statementDay}
-              onChangeText={setStatementDay} keyboardType="number-pad" maxLength={2} placeholder="1–31" placeholderTextColor={pocket.muted} />
+              onChangeText={setStatementDay} keyboardType="number-pad" maxLength={2} placeholder="1–31" placeholderTextColor={colors.muted} />
           </View>
           <View style={styles.field}>
             <Text style={styles.label}>Payment due day</Text>
             <TextInput accessibilityLabel="Payment due day of the month" style={[styles.input, pocketLayout.figures]} value={dueDay}
-              onChangeText={setDueDay} keyboardType="number-pad" maxLength={2} placeholder="1–31" placeholderTextColor={pocket.muted} />
+              onChangeText={setDueDay} keyboardType="number-pad" maxLength={2} placeholder="1–31" placeholderTextColor={colors.muted} />
           </View>
         </View>
         <Text style={styles.meta}>{preview
@@ -112,7 +118,7 @@ export function CardPaymentSheet({ account, transactions, today, onSave, onRemov
             <Text style={styles.label}>Amount on the {longDay(preview.statement)} statement (RM, optional)</Text>
             <TextInput accessibilityLabel="Statement amount" style={[styles.input, pocketLayout.figures]} value={amount} onChangeText={setAmount}
               onFocus={() => { typingAmount.current = true; scroll.current?.scrollToEnd({ animated: true }); }} onBlur={() => { typingAmount.current = false; }}
-              keyboardType="decimal-pad" placeholder={preview.calculated == null ? '0.00' : preview.calculated.toFixed(2)} placeholderTextColor={pocket.muted} />
+              keyboardType="decimal-pad" placeholder={preview.calculated == null ? '0.00' : preview.calculated.toFixed(2)} placeholderTextColor={colors.muted} />
             <Text style={styles.meta}>{preview.calculated == null
               ? 'This account was added after that statement, so your records can’t work it out.'
               : 'Leave this empty to use ' + money(preview.calculated) + ' from your records. It applies to this statement only.'}</Text>
@@ -125,22 +131,22 @@ export function CardPaymentSheet({ account, transactions, today, onSave, onRemov
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   panel: { padding: 16, gap: 8 },
   amount: { fontSize: 28 },
-  strong: { color: pocket.ink, fontSize: 16, fontWeight: '600' },
-  late: { color: pocket.danger },
-  meta: { color: pocket.muted, fontSize: 14 },
+  strong: { color: colors.ink, fontSize: 16, fontWeight: '600' },
+  late: { color: colors.danger },
+  meta: { color: colors.muted, fontSize: 14 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   form: { paddingBottom: 8, gap: 8 },
   footer: { paddingTop: 8 },
   row: { flexDirection: 'row', gap: 8 },
   field: { flex: 1, gap: 5 },
-  label: { color: pocket.muted, fontSize: 14, marginTop: 5 },
-  input: { backgroundColor: pocket.white, color: pocket.ink, borderRadius: 12, padding: 14, fontSize: 18, borderWidth: 1, borderColor: pocket.line },
+  label: { color: colors.muted, fontSize: 14, marginTop: 5 },
+  input: { backgroundColor: colors.surface, color: colors.ink, borderRadius: 12, padding: 14, fontSize: 18, borderWidth: 1, borderColor: colors.line },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white },
-  selected: { backgroundColor: pocket.mint, borderColor: pocket.action },
-  link: { color: pocket.action, fontSize: 14, fontWeight: '700' },
-  issue: { color: pocket.danger, fontSize: 14, fontWeight: '600' },
-});
+  choice: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  selected: { backgroundColor: colors.mint, borderColor: colors.action },
+  link: { color: colors.action, fontSize: 14, fontWeight: '700' },
+  issue: { color: colors.danger, fontSize: 14, fontWeight: '600' },
+}));
