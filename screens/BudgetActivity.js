@@ -1,14 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { FlatList, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import { filterActivity, filterValues, periodTotals } from '../lib/budget-insights';
 import { localDay, reimbursementTotals, transactionDay } from '../lib/budget-store';
 import { FilterPicker } from './BudgetPickers';
 import MonthCalendar from './MonthCalendar';
-import { EmptyState, LedgerGroup, MoneyText, PageHeader, PocketIcon, TextAction, categoryLabel, groupTransactions, pocket, pocketLayout } from './budgetUi';
+import { EmptyState, LedgerGroup, MoneyText, PageHeader, PocketIcon, TextAction, categoryLabel, groupTransactions,
+  usePocketLayout } from './budgetUi';
 import { periodLabel } from './BudgetStats';
+import { themedStyles, useTheme } from './theme';
 
 export default function BudgetActivity({ transactions, accounts, categories, filters, onChange, onMonth, onBack, onAdd, onOpen, recordActions }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const [picker, setPicker] = useState(null);
   const { query, period, date, account, category, type } = filters;
   const selectedAccounts = filterValues(account);
@@ -53,8 +58,8 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
             <TextAction label={{ stats: 'Insights', budget: 'Budget' }[filters.from] ?? 'Home'} icon="back" onPress={onBack} />
             <PageHeader title={title} icon="receipt" />
             <View style={[pocketLayout.card, styles.search]}>
-              <PocketIcon name="search" size={18} color={pocket.muted} />
-              <TextInput accessibilityLabel="Search transactions" placeholder="Search merchant or note" placeholderTextColor={pocket.muted}
+              <PocketIcon name="search" size={18} color={colors.muted} />
+              <TextInput accessibilityLabel="Search transactions" placeholder="Search merchant or note" placeholderTextColor={colors.muted}
                 style={styles.input} value={query} onChangeText={value => onChange({ query: value })} returnKeyType="search" />
             </View>
             <View style={styles.filters}>
@@ -117,7 +122,7 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
       />
       {onAdd && (
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add record" onPress={onAdd} style={styles.addRecord}>
-          <PocketIcon name="plus" size={23} color={pocket.white} />
+          <PocketIcon name="plus" size={23} color={colors.onFill} />
         </TouchableOpacity>
       )}
       {picker && <FilterPicker title={picker === 'period' ? 'Record dates' : picker === 'account' ? 'Filter by account' : 'Filter by category'}
@@ -136,33 +141,35 @@ export default function BudgetActivity({ transactions, accounts, categories, fil
 }
 
 function FilterChip({ label, active, icon, onPress }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: active }}
       style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
       <Text style={styles.chipLabel}>{label}</Text>
-      {icon && <PocketIcon name={icon} size={14} color={pocket.action} />}
+      {icon && <PocketIcon name={icon} size={14} color={colors.action} />}
     </TouchableOpacity>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   controls: { gap: 8 },
   addClearance: { paddingBottom: 72 },
   addRecord: { position: 'absolute', right: 20, bottom: 12, width: 48, height: 48, borderRadius: 24,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.action },
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.action },
   search: { minHeight: 48, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, minHeight: 48, color: pocket.ink, fontSize: 16 },
+  input: { flex: 1, minHeight: 48, color: colors.ink, fontSize: 16 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 44, paddingHorizontal: 13, borderRadius: 22, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  chipActive: { backgroundColor: pocket.mint, borderColor: pocket.action },
-  chipLabel: { fontSize: 14, fontWeight: '600', color: pocket.action, flexShrink: 1 },
-  period: { fontSize: 14, color: pocket.muted },
+  chip: { minHeight: 44, paddingHorizontal: 13, borderRadius: 22, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  chipActive: { backgroundColor: colors.mint, borderColor: colors.action },
+  chipLabel: { fontSize: 14, fontWeight: '600', color: colors.action, flexShrink: 1 },
+  period: { fontSize: 14, color: colors.muted },
   ledger: { paddingHorizontal: 12, paddingBottom: 2 },
-  futureLabel: { color: pocket.action, fontSize: 12, fontWeight: '700', paddingTop: 10, paddingHorizontal: 12 },
-  totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12, backgroundColor: pocket.peach },
+  futureLabel: { color: colors.action, fontSize: 12, fontWeight: '700', paddingTop: 10, paddingHorizontal: 12 },
+  totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12, backgroundColor: colors.peach },
   metric: { flexGrow: 1, gap: 3 },
-  out: { fontSize: 17, color: pocket.danger },
-  in: { fontSize: 17, color: pocket.green },
+  out: { fontSize: 17, color: colors.danger },
+  in: { fontSize: 17, color: colors.green },
   selectedDay: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-});
+}));

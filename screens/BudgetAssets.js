@@ -6,17 +6,19 @@ import JournalPaper from './JournalPaper';
 import { Text } from './PocketText';
 import { assetOverview } from '../lib/budget-insights';
 import { accountAppearance } from '../lib/budget-icons';
-import { IdentityBadge, MoneyText, PocketIcon, ScreenTitle, SectionHeader, TextAction, money, pocket, pocketLayout } from './budgetUi';
-
-const accountColors = ['#BD684F', '#659176', '#7D6FA4', '#658AA4', '#AC793D'];
+import { IdentityBadge, MoneyText, PocketIcon, ScreenTitle, SectionHeader, TextAction, money, usePocketLayout } from './budgetUi';
+import { themedStyles, useTheme } from './theme';
 
 export default function BudgetAssets({ accounts, goals, transactions, onAdd, onAddLiability, onOpen, defaultAccountId, onDefault }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const [choosingDefault, setChoosingDefault] = useState(false);
   const overview = assetOverview(accounts, goals, transactions);
   const liveAccounts = accounts.filter(account => !account.archived);
   const archivedAccounts = accounts.filter(account => account.archived);
   const toSlices = rows => rows.map(row => ({
-    ...row, color: row.id === 'savings-goals' ? pocket.green : accountColors[row.index % accountColors.length],
+    ...row, color: row.id === 'savings-goals' ? colors.green : colors.chart.accounts[row.index % colors.chart.accounts.length],
   })).sort((a, b) => b.amount - a.amount);
 
   return (
@@ -54,7 +56,7 @@ export default function BudgetAssets({ accounts, goals, transactions, onAdd, onA
                 {account.accountType === 'liability' && <Text style={styles.caption}>Liability</Text>}
               </View>
               <MoneyText value={account.balance} style={[styles.accountBalance, Number(account.balance) < 0 && styles.negative]} />
-              <PocketIcon name="chevron" size={15} color={pocket.muted} />
+              <PocketIcon name="chevron" size={15} color={colors.muted} />
             </TouchableOpacity>
           ))}
         </View>
@@ -70,7 +72,7 @@ export default function BudgetAssets({ accounts, goals, transactions, onAdd, onA
                 <IdentityBadge appearance={accountAppearance(account)} />
                 <Text style={[styles.accountName, styles.grow]}>{account.name}</Text>
                 <Text style={[pocketLayout.amount, styles.metric]}>{money(account.balance)}</Text>
-                <PocketIcon name="chevron" size={15} color={pocket.muted} />
+                <PocketIcon name="chevron" size={15} color={colors.muted} />
               </TouchableOpacity>
             ))}
           </View>
@@ -92,22 +94,22 @@ export default function BudgetAssets({ accounts, goals, transactions, onAdd, onA
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   grow: { flex: 1 },
   heroValue: { fontSize: 33, letterSpacing: -1 },
-  totals: { flexDirection: 'row', gap: 12, borderTopColor: '#E9D2B8', borderTopWidth: 1, paddingTop: 12 },
+  totals: { flexDirection: 'row', gap: 12, borderTopColor: colors.coverRule, borderTopWidth: 1, paddingTop: 12 },
   metric: { fontSize: 14, flexShrink: 1 },
-  positive: { color: pocket.green },
-  negative: { color: pocket.danger },
-  caption: { color: pocket.muted, fontSize: 12, fontWeight: '600' },
+  positive: { color: colors.green },
+  negative: { color: colors.danger },
+  caption: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   section: { gap: 5 },
   accountList: { paddingHorizontal: 12 },
   account: { minHeight: 65, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  divider: { borderTopWidth: 1, borderTopColor: pocket.line },
-  accountName: { color: pocket.ink, fontWeight: '700', fontSize: 16 },
+  divider: { borderTopWidth: 1, borderTopColor: colors.line },
+  accountName: { color: colors.ink, fontWeight: '700', fontSize: 16 },
   panel: { padding: 14, gap: 6 },
   accountCards: { gap: 8 },
   balanceCover: { padding: 19, overflow: 'hidden', borderBottomRightRadius: 7 },
-  accountCard: { backgroundColor: '#FCFBF9', borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, gap: 10 },
+  accountCard: { backgroundColor: colors.accountCard, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, gap: 10 },
   accountBalance: { fontSize: 16, maxWidth: '48%', flexShrink: 1, textAlign: 'right' },
-});
+}));

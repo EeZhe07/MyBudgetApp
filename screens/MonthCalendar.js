@@ -1,13 +1,15 @@
 import React from 'react';
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { TouchableOpacity, View } from 'react-native';
 import { localDay } from '../lib/budget-store';
 import { Text } from './PocketText';
-import { money, pocket } from './budgetUi';
+import { money } from './budgetUi';
+import { themedStyles } from './theme';
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const shortAmount = new Intl.NumberFormat('en-MY', { notation: 'compact', maximumFractionDigits: 1 });
 
 export default function MonthCalendar({ month, selected, onSelect, valuesForDay }) {
+  const styles = useStyles();
   const year = month.getFullYear();
   const monthIndex = month.getMonth();
   const offset = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
@@ -50,19 +52,19 @@ export default function MonthCalendar({ month, selected, onSelect, valuesForDay 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   calendar: { gap: 4 },
   week: { flexDirection: 'row', gap: 3 },
-  weekday: { flex: 1, textAlign: 'center', fontSize: 11, color: pocket.muted, paddingVertical: 8 },
+  weekday: { flex: 1, textAlign: 'center', fontSize: 11, color: colors.muted, paddingVertical: 8 },
   spacer: { flex: 1 },
-  day: { flex: 1, minHeight: 52, alignItems: 'center', paddingVertical: 4, gap: 1, borderRadius: 9, borderWidth: 1, borderColor: 'transparent', backgroundColor: pocket.white },
-  hasValues: { backgroundColor: pocket.blush },
-  selected: { borderColor: pocket.action, backgroundColor: pocket.mint },
+  day: { flex: 1, minHeight: 52, alignItems: 'center', paddingVertical: 4, gap: 1, borderRadius: 9, borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.surface },
+  hasValues: { backgroundColor: colors.blush },
+  selected: { borderColor: colors.action, backgroundColor: colors.mint },
   dateBadge: { paddingHorizontal: 4, borderRadius: 6 },
-  today: { backgroundColor: pocket.action },
-  number: { color: pocket.ink, fontWeight: '800', fontSize: 14 },
-  todayText: { color: pocket.white },
-  value: { color: pocket.muted, width: '100%', fontSize: 10, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  spent: { color: pocket.danger },
-  earned: { color: pocket.green },
-});
+  today: { backgroundColor: colors.action },
+  number: { color: colors.ink, fontWeight: '800', fontSize: 14 },
+  todayText: { color: colors.onFill },
+  value: { color: colors.muted, width: '100%', fontSize: 10, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  spent: { color: colors.danger },
+  earned: { color: colors.green },
+}));

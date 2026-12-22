@@ -5,7 +5,9 @@ import { Text } from './PocketText';
 import { cents, localDay } from '../lib/budget-store';
 import { dueText } from '../lib/budget-cards';
 import { goalAppearance } from '../lib/budget-icons';
-import { EmptyState, IdentityBadge, LedgerList, MoneyText, PocketIcon, PrimaryButton, ScreenTitle, SectionHeader, TextAction, money, pocket, pocketLayout } from './budgetUi';
+import { EmptyState, IdentityBadge, LedgerList, MoneyText, PocketIcon, PrimaryButton, ScreenTitle, SectionHeader, TextAction,
+  money, usePocketLayout } from './budgetUi';
+import { themedStyles, useTheme } from './theme';
 
 const tabs = [
   ['home', 'Home', 'home'], ['assets', 'Assets', 'wallet'],
@@ -14,6 +16,8 @@ const tabs = [
 ];
 
 export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const parent = { asset_detail: 'assets', goal_detail: 'home', goals: 'home', budget: 'home', activity: 'home', recurring: 'settings' }[page] ?? page;
   return (
     <View style={[styles.navShell, { marginBottom: inset + 10 }]}>
@@ -26,7 +30,7 @@ export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
             onPress={() => onNavigate(id)} style={styles.tab}>
             <View style={[styles.tabIcon, active && styles.activeTab]}>
               {id === 'helper' ? <Image source={require('../assets/kopitiam-cup.png')} style={{ width: 29, height: 25 }} resizeMode="contain" /> :
-                <PocketIcon name={icon} size={20} color={active ? pocket.action : pocket.muted} />}
+                <PocketIcon name={icon} size={20} color={active ? colors.action : colors.muted} />}
             </View>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
               style={[styles.tabLabel, active && styles.activeLabel]}>{label}</Text>
@@ -43,6 +47,9 @@ export default function BudgetHome({
   onMonth, onBudget, onActivity, onInbox, onRecord, onTransaction, recordActions,
   onGoals, onAddAccount, onRestore, reviews = [], onReport, update, onUpdate,
 }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const current = localDay(month).slice(0, 7) === localDay(new Date()).slice(0, 7);
   const monthLabel = month.toLocaleDateString('en-MY', { month: 'long', ...(current ? {} : { year: 'numeric' }) });
   const hasBudget = budget > 0;
@@ -69,9 +76,9 @@ export default function BudgetHome({
           <JournalPaper wash="home" grid />
           <View style={styles.coverTop}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Choose month, ' + monthLabel} onPress={onMonth} style={styles.month}>
-            <PocketIcon name="calendar" size={17} color={pocket.action} />
+            <PocketIcon name="calendar" size={17} color={colors.action} />
             <Text style={styles.rowTitle}>{monthLabel}</Text>
-            <PocketIcon name="down" size={14} color={pocket.muted} />
+            <PocketIcon name="down" size={14} color={colors.muted} />
           </TouchableOpacity>
           <Image accessible={false} source={require('../assets/kopitiam-cup.png')} resizeMode="contain"
             style={[styles.cup, compact && styles.smallCup]} />
@@ -98,7 +105,7 @@ export default function BudgetHome({
                   </Text>
                   <View style={styles.budgetStatus}>
                     <Text style={[styles.meta, pocketLayout.figures]}>{usedLabel}</Text>
-                    <PocketIcon name="chevron" size={15} color={pocket.action} />
+                    <PocketIcon name="chevron" size={15} color={colors.action} />
                   </View>
                 </View>
                 <View style={styles.track} accessibilityRole="progressbar" accessibilityLabel="Monthly budget used"
@@ -110,7 +117,7 @@ export default function BudgetHome({
             ) : (
               <View style={styles.budgetLink}>
                 <Text style={styles.link}>Set monthly budget</Text>
-                <PocketIcon name="chevron" size={15} color={pocket.action} />
+                <PocketIcon name="chevron" size={15} color={colors.action} />
               </View>
             )}
           </TouchableOpacity>
@@ -127,22 +134,22 @@ export default function BudgetHome({
         {update && <TextAction icon="download" label={'Version ' + update.version + ' is available · Download'} onPress={onUpdate} />}
         {drafts > 0 && (
           <TouchableOpacity accessibilityRole="button" onPress={onInbox} style={styles.inbox}>
-            <PocketIcon name="receipt" color={pocket.action} />
+            <PocketIcon name="receipt" color={colors.action} />
             <Text style={[styles.rowTitle, styles.grow]}>Review {drafts} {drafts === 1 ? 'payment' : 'payments'}</Text>
-            <PocketIcon name="chevron" size={17} color={pocket.action} />
+            <PocketIcon name="chevron" size={17} color={colors.action} />
           </TouchableOpacity>
         )}
 
         {cards.map(item => (
           <TouchableOpacity key={item.account.id} accessibilityRole="button" onPress={() => onCard(item.account)} style={[styles.inbox, styles.cardDue]}>
-            <PocketIcon name="calendar" color={item.daysLeft < 0 ? pocket.danger : pocket.action} />
+            <PocketIcon name="calendar" color={item.daysLeft < 0 ? colors.danger : colors.action} />
             <View style={styles.grow}>
               <Text style={styles.rowTitle}>{item.account.name}</Text>
               <Text style={[styles.meta, pocketLayout.figures, item.daysLeft < 0 && styles.over]}>
                 {item.remaining == null ? 'Payment' : money(item.remaining)} {dueText(item)}
               </Text>
             </View>
-            <PocketIcon name="chevron" size={17} color={pocket.action} />
+            <PocketIcon name="chevron" size={17} color={colors.action} />
           </TouchableOpacity>
         ))}
 
@@ -163,6 +170,9 @@ export default function BudgetHome({
 }
 
 export function SavingsGoals({ goals, onBack, onGoal, onNewGoal, onPinGoal }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   return (
     <ScrollView style={pocketLayout.screen} contentContainerStyle={pocketLayout.content}>
       <TextAction icon="back" label="Home" onPress={onBack} />
@@ -183,7 +193,7 @@ export function SavingsGoals({ goals, onBack, onGoal, onNewGoal, onPinGoal }) {
                 <Text style={styles.rowTitle}>{goal.title}</Text>
                 <Text style={[styles.meta, pocketLayout.figures]}>{money(saved)} of {money(target)}</Text>
               </View>
-              <PocketIcon name="chevron" size={16} color={pocket.action} />
+              <PocketIcon name="chevron" size={16} color={colors.action} />
             </View>
             {goal.pinned && <Text style={styles.meta}>Pinned</Text>}
             <Text style={[styles.meta, pocketLayout.figures]}>{saved >= target ? 'Goal reached' : money(target - saved) + ' remaining'}</Text>
@@ -197,48 +207,48 @@ export function SavingsGoals({ goals, onBack, onGoal, onNewGoal, onPinGoal }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
-  dateline: { color: pocket.muted, fontSize: 12, fontWeight: '600', marginBottom: 2 },
-  goalShortcut: { backgroundColor: pocket.mint, borderRadius: 24, paddingHorizontal: 12 },
+  dateline: { color: colors.muted, fontSize: 12, fontWeight: '600', marginBottom: 2 },
+  goalShortcut: { backgroundColor: colors.mint, borderRadius: 24, paddingHorizontal: 12 },
   coverTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 8 },
   cup: { width: 111, height: 97, marginTop: 1, marginBottom: -5, transform: [{ rotate: '4deg' }] },
   smallCup: { width: 78, height: 76 },
   month: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 7, paddingRight: 5 },
-  summary: { padding: 8, backgroundColor: '#F7D8AF', borderColor: '#E9C5A6', borderWidth: 1, borderRadius: 27, overflow: 'hidden' },
+  summary: { padding: 8, backgroundColor: colors.homeCover, borderColor: colors.homeCoverLine, borderWidth: 1, borderRadius: 27, overflow: 'hidden' },
   summaryLink: {
-    gap: 8, paddingTop: 12, paddingHorizontal: 16, borderRadius: 20, borderColor: '#FFFAEB', borderWidth: 1,
-    backgroundColor: '#FFF9ED', elevation: 2, shadowColor: '#6D4931', shadowOpacity: 0.15,
+    gap: 8, paddingTop: 12, paddingHorizontal: 16, borderRadius: 20, borderColor: colors.homePanelLine, borderWidth: 1,
+    backgroundColor: colors.homePanel, elevation: 2, shadowColor: colors.homeShadow, shadowOpacity: 0.15,
     shadowRadius: 7, shadowOffset: { width: 0, height: 2 },
   },
   monthMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 3 },
-  metric: { flexGrow: 1, flexBasis: 120, backgroundColor: pocket.paper, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
-  metricLabel: { color: pocket.muted, fontSize: 12, fontWeight: '600' },
-  income: { color: pocket.income },
-  budgetLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, borderColor: pocket.line },
-  budgetProgress: { gap: 8, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: pocket.line },
+  metric: { flexGrow: 1, flexBasis: 120, backgroundColor: colors.paper, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
+  metricLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  income: { color: colors.income },
+  budgetLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  budgetProgress: { gap: 8, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   budgetStatus: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  link: { color: pocket.action, fontWeight: '800', fontSize: 14 },
+  link: { color: colors.action, fontWeight: '800', fontSize: 14 },
   addRecord: { position: 'absolute', right: 16, bottom: 8, maxWidth: '90%' },
   hero: { fontSize: 41, letterSpacing: -1.5 },
-  over: { color: pocket.danger },
-  track: { height: 5, backgroundColor: pocket.line, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: pocket.action },
-  overFill: { backgroundColor: pocket.danger },
-  inbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, backgroundColor: pocket.blush, borderRadius: 12 },
-  cardDue: { backgroundColor: pocket.peach },
+  over: { color: colors.danger },
+  track: { height: 5, backgroundColor: colors.line, borderRadius: 4, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: colors.action },
+  overFill: { backgroundColor: colors.danger },
+  inbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, backgroundColor: colors.blush, borderRadius: 12 },
+  cardDue: { backgroundColor: colors.peach },
   section: { gap: 8 },
   grow: { flex: 1 },
-  rowTitle: { fontSize: 16, color: pocket.ink, fontWeight: '600', flexShrink: 1 },
-  meta: { fontSize: 14, color: pocket.muted },
+  rowTitle: { fontSize: 16, color: colors.ink, fontWeight: '600', flexShrink: 1 },
+  meta: { fontSize: 14, color: colors.muted },
   goal: { padding: 14, gap: 10 },
   goalHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goalImage: { width: 52, height: 52, borderRadius: 8 },
-  navShell: { marginHorizontal: 12, marginTop: 2, backgroundColor: pocket.white, borderRadius: 30, elevation: 4, shadowColor: '#685344', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
-  nav: { flexDirection: 'row', overflow: 'hidden', borderRadius: 30, borderWidth: 1, borderColor: '#FFFEFC', paddingVertical: 3, paddingHorizontal: 6 },
+  navShell: { marginHorizontal: 12, marginTop: 2, backgroundColor: colors.surface, borderRadius: 30, elevation: 4, shadowColor: colors.navShadow, shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  nav: { flexDirection: 'row', overflow: 'hidden', borderRadius: 30, borderWidth: 1, borderColor: colors.navLine, paddingVertical: 3, paddingHorizontal: 6 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 2 },
   tabIcon: { width: 48, height: 26, borderRadius: 999, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  activeTab: { backgroundColor: pocket.mint },
-  tabLabel: { fontSize: 12, fontWeight: '600', color: pocket.muted, textAlign: 'center' },
-  activeLabel: { color: pocket.action, fontWeight: '700' },
-});
+  activeTab: { backgroundColor: colors.mint },
+  tabLabel: { fontSize: 12, fontWeight: '600', color: colors.muted, textAlign: 'center' },
+  activeLabel: { color: colors.action, fontWeight: '700' },
+}));
