@@ -127,7 +127,7 @@ export default function BudgetHome({
         {drafts > 0 && (
           <TouchableOpacity accessibilityRole="button" onPress={onInbox} style={styles.inbox}>
             <PocketIcon name="receipt" color={pocket.action} />
-            <Text style={[styles.rowTitle, styles.grow]}>Review {drafts} Touch ’n Go {drafts === 1 ? 'payment' : 'payments'}</Text>
+            <Text style={[styles.rowTitle, styles.grow]}>Review {drafts} {drafts === 1 ? 'payment' : 'payments'}</Text>
             <PocketIcon name="chevron" size={17} color={pocket.action} />
           </TouchableOpacity>
         )}

@@ -44,11 +44,12 @@ Alerts with other wording can go to ILMU when **AI for unfamiliar alerts** is on
 | If you want to… | Open… |
 | --- | --- |
 | See what you can spend today | **Home** for the monthly budget, remaining balance and daily allowance. |
+| Keep up with subscriptions and bills | **Settings → Scheduled transactions**. It points out payments that repeat weekly, monthly or yearly, and you choose whether to schedule them. A schedule can record a fixed amount for you, or wait for the payment when the bill changes. A payment already in the ledger is linked, not recorded twice. |
 | Track savings, debts and balances | **Assets** for accounts and liabilities, or **Savings goals** on Home to track a goal. |
 | Take your data with you | **Settings → Backups and exports** for a JSON backup, restore or CSV export. |
 | Enter a purchase from the launcher | The Android quick-entry widget or an app shortcut. |
 
-Existing installations migrate older AsyncStorage and SQLite records on first launch. If your records are only in Supabase, download them with the old installation before switching. Settings accepts versions 1–4 of the JSON backup and exports version 4. Keep exported files private because they contain readable financial records.
+Existing installations migrate older AsyncStorage and SQLite records on first launch. If your records are only in Supabase, download them with the old installation before switching. Settings accepts versions 1–5 of the JSON backup and exports version 5, which app versions before 1.3.0 cannot restore. Keep exported files private because they contain readable financial records.
 
 ### How balances and imports work
 

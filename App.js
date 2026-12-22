@@ -21,7 +21,8 @@ import { ActionWidget } from './widgets/ActionWidget';
 import { budgetStore } from './lib/budget-db';
 import { accountClosingBalance, applyLedgerChange, calculateAmount, cents, createLedgerLoader, localDay, netExpense, reimbursementIssue, repaymentBalance,
   paymentSources, reimbursementTotals, transactionDay, widgetTotals } from './lib/budget-store';
-import { postDueRules } from './lib/budget-recurring';
+import { awaitingPayment, nextRecurringDay, postDueRules } from './lib/budget-recurring';
+import { findSubscriptions } from './lib/budget-subscriptions';
 import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
 import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
@@ -216,6 +217,7 @@ function BudgetApp() {
 
   const [transactions, setTransactions] = useState([]);
   const [recurringRules, setRecurringRules] = useState([]);
+  const [ignoredSubscriptions, setIgnoredSubscriptions] = useState([]);
   const [reminderIssue, setReminderIssue] = useState('');
   const [assets, setAssets] = useState([]);
   const [goals, setGoals] = useState([]);
@@ -632,6 +634,27 @@ function BudgetApp() {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => { current = false; subscription.remove(); };
   }, [storageStatus, recurringRules, assets, viewingRecurring]);
+
+  // Repeated payments that could be a schedule. "Not a subscription" is remembered on this phone.
+  useEffect(() => {
+    AsyncStorage.getItem('ignored-subscriptions').then(value => {
+      const saved = JSON.parse(value ?? '[]');
+      if (Array.isArray(saved)) setIgnoredSubscriptions(saved);
+    }).catch(() => {});
+  }, []);
+  const lookingAtSchedules = viewingRecurring || currentPage === 'settings';
+  const subscriptions = useMemo(() => lookingAtSchedules
+    ? findSubscriptions({ transactions, recurringRules, assets, categories, ignored: ignoredSubscriptions }) : [],
+  [lookingAtSchedules, transactions, recurringRules, assets, categories, ignoredSubscriptions]);
+  const ignoreSubscription = item => {
+    const next = [...ignoredSubscriptions, item.key];
+    setIgnoredSubscriptions(next);
+    AsyncStorage.setItem('ignored-subscriptions', JSON.stringify(next)).catch(() => {});
+  };
+  const dueSchedules = lookingAtSchedules ? recurringRules.filter(rule => awaitingPayment(rule)).length : 0;
+  const scheduleNote = [dueSchedules && dueSchedules + (dueSchedules === 1 ? ' payment due' : ' payments due'),
+    subscriptions.length && subscriptions.length + (subscriptions.length === 1 ? ' repeated payment found' : ' repeated payments found'),
+  ].filter(Boolean).join(' · ') || undefined;
 
   // Releases come from GitHub (see .github/workflows/release.yml). Test builds are installed from a computer instead.
   const appVersion = Application.nativeApplicationVersion;
@@ -1163,7 +1186,22 @@ function BudgetApp() {
     tomorrow.setDate(tomorrow.getDate() + 1);
     setTransactionDate(rule?.nextDay ?? localDay(tomorrow));
     setTransactionTime(rule?.time ?? '09:00');
-    setRuleDraft({ id: rule?.id ?? null, frequency: rule?.frequency ?? 'monthly', reminderDays: rule?.reminderDays ?? null });
+    setRuleDraft({ id: rule?.id ?? null, frequency: rule?.frequency ?? 'monthly', reminderDays: rule?.reminderDays ?? null,
+      autoRecord: rule?.autoRecord ?? true, merchant: rule?.merchant, nextDay: rule?.nextDay, startDay: rule?.startDay,
+      suggestedFrequency: rule?.frequency });
+  };
+
+  // Moves a waiting schedule to its next date without recording anything.
+  const skipSchedule = async rule => {
+    if (savingTransaction.current) return;
+    savingTransaction.current = true;
+    try {
+      const updated = recurringRules.map(item => item.id === rule.id
+        ? { ...item, nextDay: nextRecurringDay(item.nextDay, item.frequency, item.startDay) } : item);
+      if (await persist({ recurringRules: updated })) setRecurringRules(updated);
+    } finally {
+      savingTransaction.current = false;
+    }
   };
 
   const openNewAccount = (requestedType, destination = false) => {
@@ -1558,17 +1596,22 @@ function BudgetApp() {
 
   const saveSchedule = async (draft, entry, day, time) => {
     const nextDate = new Date(day + 'T' + time + ':00');
+    const previous = recurringRules.find(rule => rule.id === draft.id);
+    // A schedule still waiting for an overdue payment can be edited without moving its date.
+    const waiting = draft.autoRecord === false && previous?.nextDay === day;
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isFinite(nextDate.valueOf()) ||
-      localDay(nextDate) !== day || day < localDay(new Date())) {
+      localDay(nextDate) !== day || (day < localDay(new Date()) && !waiting)) {
       showAlert('Choose the next due date', 'Use today or a future date and enter the time in HH:MM format.');
       return;
     }
-    const previous = recurringRules.find(rule => rule.id === draft.id);
     const rule = {
       id: previous?.id ?? Date.now(), type: entry.type, title: entry.title, amount: Math.abs(entry.amount),
       assetId: entry.assetId, toAssetId: entry.toAssetId, categoryId: entry.categoryId,
       frequency: draft.frequency, reminderDays: draft.reminderDays, nextDay: day, time,
-      startDay: previous?.nextDay === day && previous.frequency === draft.frequency ? previous.startDay : day,
+      // Keep the original day of the month (the 31st) when the date came from the schedule or suggestion.
+      startDay: draft.nextDay === day && draft.suggestedFrequency === draft.frequency && draft.startDay ? draft.startDay : day,
+      ...(draft.merchant && { merchant: draft.merchant }),
+      ...(draft.autoRecord === false && entry.type !== 'transfer' && { autoRecord: false }),
     };
     const updated = previous ? recurringRules.map(item => item.id === rule.id ? rule : item) : [...recurringRules, rule];
     savingTransaction.current = true;
@@ -1759,7 +1802,7 @@ function BudgetApp() {
       recoveryDate={recoveryDate} onRecover={recoverLedger}
       onExportCsv={exportToCSV}
       onImport={() => setImportPageVisible(true)}
-      onSchedules={() => setCurrentPage('recurring')}
+      onSchedules={() => setCurrentPage('recurring')} scheduleNote={scheduleNote}
       update={{ version: appVersion, supported: updatesSupported, enabled: appUpdate.enabled, latest: appUpdate.latest,
         checking: appUpdate.checking, message: appUpdate.message, onToggle: toggleUpdateChecks,
         onCheck: () => runUpdateCheck(true), onDownload: downloadUpdate }}
@@ -1895,6 +1938,8 @@ function BudgetApp() {
           {currentPage === 'settings' && renderSettingsScreen()}
           {viewingRecurring && (
             <ScheduledTransactions rules={recurringRules} assets={assets} reminderIssue={reminderIssue}
+              suggestions={subscriptions} onSuggestion={openSchedule} onIgnore={ignoreSubscription}
+              onRecord={rule => openNewTransaction(rule)} onSkip={skipSchedule}
               onBack={() => setCurrentPage('settings')} onAdd={() => openSchedule()} onEdit={openSchedule}
               onDelete={removeSchedule} onReminderSettings={Platform.OS !== 'web' ? () => Linking.openSettings() : undefined} />
           )}
