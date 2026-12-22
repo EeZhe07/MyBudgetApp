@@ -1,8 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Appearance, StyleSheet, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { palettes, savedTheme, themeScheme } from '../lib/theme-colors';
+import * as SystemUI from 'expo-system-ui';
+import { darkColors, lightColors, palettes, savedTheme, themeScheme } from '../lib/theme-colors';
+
+// The splash screen stays up until the saved choice is known.
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const ThemeContext = createContext(null);
 
@@ -31,8 +36,18 @@ export function ThemeProvider({ children }) {
 
   // System dialogs, pickers and the keyboard follow the choice too. null hands it back to the phone.
   useEffect(() => {
-    if (theme) Appearance.setColorScheme?.(theme === 'system' ? null : theme);
+    if (!theme) return;
+    Appearance.setColorScheme?.(theme === 'system' ? null : theme);
+    SplashScreen.hide();
   }, [theme]);
+
+  // This shows behind the app for a moment, for example while the keyboard opens.
+  const dark = theme != null && scheme === 'dark';
+  useEffect(() => {
+    if (!dark) return;
+    SystemUI.setBackgroundColorAsync(darkColors.paper).catch(() => {});
+    return () => { SystemUI.setBackgroundColorAsync(lightColors.paper).catch(() => {}); };
+  }, [dark]);
 
   const value = useMemo(() => ({
     colors: palettes[scheme], scheme, theme,

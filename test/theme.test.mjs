@@ -158,3 +158,10 @@ test('every colour name a screen uses is in the palette, and none is left over',
   }
   assert.deepEqual(Object.keys(lightColors).filter(name => !used.has(name)), []);
 });
+
+test('the splash screen turns into the first page without a colour change', () => {
+  const { expo } = JSON.parse(readFileSync(new URL('app.json', root), 'utf8'));
+  const [, splash] = expo.plugins.find(plugin => plugin[0] === 'expo-splash-screen');
+  assert.equal(expo.userInterfaceStyle, 'automatic');
+  assert.equal(splash.dark.backgroundColor, darkColors.paper);
+});
