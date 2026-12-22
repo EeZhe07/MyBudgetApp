@@ -3,6 +3,7 @@ import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensi
 import JournalPaper from './JournalPaper';
 import { Text } from './PocketText';
 import { cents, localDay } from '../lib/budget-store';
+import { dueText } from '../lib/budget-cards';
 import { goalAppearance } from '../lib/budget-icons';
 import { EmptyState, IdentityBadge, LedgerList, MoneyText, PocketIcon, PrimaryButton, ScreenTitle, SectionHeader, TextAction, money, pocket, pocketLayout } from './budgetUi';
 
@@ -38,7 +39,7 @@ export function BudgetNavigation({ page, onNavigate, inset = 0 }) {
 }
 
 export default function BudgetHome({
-  month, spending, income, cashFlow, budget, allowance, drafts, groups, categories, hasAccounts,
+  month, spending, income, cashFlow, budget, allowance, drafts, cards = [], onCard, groups, categories, hasAccounts,
   onMonth, onBudget, onActivity, onInbox, onRecord, onTransaction, recordActions,
   onGoals, onAddAccount, onRestore, reviews = [], onReport, update, onUpdate,
 }) {
@@ -132,6 +133,19 @@ export default function BudgetHome({
           </TouchableOpacity>
         )}
 
+        {cards.map(item => (
+          <TouchableOpacity key={item.account.id} accessibilityRole="button" onPress={() => onCard(item.account)} style={[styles.inbox, styles.cardDue]}>
+            <PocketIcon name="calendar" color={item.daysLeft < 0 ? pocket.danger : pocket.action} />
+            <View style={styles.grow}>
+              <Text style={styles.rowTitle}>{item.account.name}</Text>
+              <Text style={[styles.meta, pocketLayout.figures, item.daysLeft < 0 && styles.over]}>
+                {item.remaining == null ? 'Payment' : money(item.remaining)} {dueText(item)}
+              </Text>
+            </View>
+            <PocketIcon name="chevron" size={17} color={pocket.action} />
+          </TouchableOpacity>
+        ))}
+
         <View style={styles.section}>
           <SectionHeader title="Recent records" action={<TextAction label="See all" onPress={onActivity} />} />
           {groups.length > 0
@@ -212,6 +226,7 @@ const styles = StyleSheet.create({
   fill: { height: '100%', backgroundColor: pocket.action },
   overFill: { backgroundColor: pocket.danger },
   inbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, backgroundColor: pocket.blush, borderRadius: 12 },
+  cardDue: { backgroundColor: pocket.peach },
   section: { gap: 8 },
   grow: { flex: 1 },
   rowTitle: { fontSize: 16, color: pocket.ink, fontWeight: '600', flexShrink: 1 },

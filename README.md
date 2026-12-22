@@ -45,6 +45,7 @@ Alerts with other wording can go to ILMU when **AI for unfamiliar alerts** is on
 | --- | --- |
 | See what you can spend today | **Home** for the monthly budget, remaining balance and daily allowance. |
 | Keep up with subscriptions and bills | **Settings → Scheduled transactions**. It points out payments that repeat weekly, monthly or yearly, and you choose whether to schedule them. A schedule can record a fixed amount for you, or wait for the payment when the bill changes. A payment already in the ledger is linked, not recorded twice. |
+| Remember credit-card payments | The card’s page in **Assets** (add it as a liability). Enter its statement day and due day, and it shows what is left to pay, reminds you, and stops once the full amount is recorded as paid. You can type the bank’s amount if it differs. **Record payment** only adds a record; the app never moves money. |
 | Track savings, debts and balances | **Assets** for accounts and liabilities, or **Savings goals** on Home to track a goal. |
 | Take your data with you | **Settings → Backups and exports** for a JSON backup, restore or CSV export. |
 | Enter a purchase from the launcher | The Android quick-entry widget or an app shortcut. |
