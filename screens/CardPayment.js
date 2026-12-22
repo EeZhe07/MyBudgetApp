@@ -53,19 +53,20 @@ export function CardPaymentSheet({ account, transactions, today, onSave, onRemov
   const [statementDay, setStatementDay] = useState(card ? String(card.statementDay) : '');
   const [dueDay, setDueDay] = useState(card ? String(card.dueDay) : '');
   const [reminderDays, setReminderDays] = useState(card ? card.reminderDays : 3);
-  const [amount, setAmount] = useState(() =>
-    card && cardPayment(account, transactions, today).corrected ? String(card.statement.amount) : '');
+  // Kept with the statement it was typed for, so changing the dates never moves it to another statement.
+  const [entered, setEntered] = useState(() => card && cardPayment(account, transactions, today).corrected
+    ? { statement: card.statement.day, text: String(card.statement.amount) } : { statement: null, text: '' });
   const [issue, setIssue] = useState('');
   const scroll = useRef(null);
   const typingAmount = useRef(false);
 
-  const ready = validDay(statementDay) && validDay(dueDay) && statementDay !== dueDay;
+  const ready = validDay(statementDay) && validDay(dueDay);
   // Without the saved correction, to show what the records say for the dates being typed.
   const preview = ready ? cardPayment({ ...account, card: { statementDay: Number(statementDay), dueDay: Number(dueDay) } }, transactions, today) : null;
+  const amount = preview && entered.statement === preview.statement ? entered.text : '';
 
   const save = () => {
-    if (!validDay(statementDay) || !validDay(dueDay)) { setIssue('Enter each day as a number from 1 to 31.'); return; }
-    if (Number(statementDay) === Number(dueDay)) { setIssue('The statement day and due day must be different.'); return; }
+    if (!preview) { setIssue('Enter each day as a number from 1 to 31.'); return; }
     const typed = amount.trim();
     const value = cents(Number(typed));
     if (typed && (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(typed) || !Number.isSafeInteger(Math.round(value * 100)))) {
@@ -73,7 +74,7 @@ export function CardPaymentSheet({ account, transactions, today, onSave, onRemov
       return;
     }
     onSave({ statementDay: Number(statementDay), dueDay: Number(dueDay), reminderDays,
-      ...(typed && preview ? { statement: { day: preview.statement, amount: value } } : {}) });
+      ...(typed ? { statement: { day: preview.statement, amount: value } } : {}) });
   };
 
   return (
@@ -110,7 +111,8 @@ export function CardPaymentSheet({ account, transactions, today, onSave, onRemov
         {preview && (
           <>
             <Text style={styles.label}>Amount on the {longDay(preview.statement)} statement (RM, optional)</Text>
-            <TextInput accessibilityLabel="Statement amount" style={[styles.input, pocketLayout.figures]} value={amount} onChangeText={setAmount}
+            <TextInput accessibilityLabel="Statement amount" style={[styles.input, pocketLayout.figures]} value={amount}
+              onChangeText={text => setEntered({ statement: preview.statement, text })}
               onFocus={() => { typingAmount.current = true; scroll.current?.scrollToEnd({ animated: true }); }} onBlur={() => { typingAmount.current = false; }}
               keyboardType="decimal-pad" placeholder={preview.calculated == null ? '0.00' : preview.calculated.toFixed(2)} placeholderTextColor={pocket.muted} />
             <Text style={styles.meta}>{preview.calculated == null
