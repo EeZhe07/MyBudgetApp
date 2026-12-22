@@ -5,13 +5,9 @@ import Svg, { Path, SvgXml } from 'react-native-svg';
 import { iconCatalog } from '../assets/lucide-icons';
 import { categoryAppearance, categoryPresets } from '../lib/budget-icons';
 import { accountMovement, formatMoney as money, localDay, transactionDay } from '../lib/budget-store';
-import { lightColors } from '../lib/theme-colors';
 import { themedStyles, useTheme } from './theme';
 
 export { money };
-
-// Light colours for the screens that do not read the theme yet.
-export const pocket = { ...lightColors, white: lightColors.surface };
 
 export const journalSerif = Platform.select({ ios: 'Georgia', default: 'serif' });
 
@@ -333,16 +329,14 @@ export function LedgerList({ groups, ...props }) {
   );
 }
 
-const layout = colors => ({
+export const usePocketLayout = themedStyles(colors => ({
   screen: { flex: 1, backgroundColor: colors.paper },
   content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, gap: 16 },
   navClearance: { paddingBottom: 92 },
   card: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 20 },
   amount: { color: colors.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
   figures: { fontVariant: ['tabular-nums'] },
-});
-export const usePocketLayout = themedStyles(layout);
-export const pocketLayout = StyleSheet.create(layout(lightColors));
+}));
 
 export function categoryLabel(category, id = category?.id) {
   const name = category?.name;

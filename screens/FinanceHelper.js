@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { helperHistoryKey, recentHelperMessages } from '../lib/helper-history';
-import { ActivityIndicator, Alert, Image, Keyboard, Modal, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, Modal, ScrollView, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Text, TextInput } from './PocketText';
-import { money, PocketIcon, pocket, TextAction } from './budgetUi';
+import { money, PocketIcon, TextAction } from './budgetUi';
 import { helperText, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper';
 import { withHelperWriteLock } from '../lib/helper-write';
 import { draftsFromExtract, toReviewDrafts } from '../lib/import-transactions';
@@ -15,6 +15,7 @@ import ImportReview from './ImportReview';
 import { isExcelStatement } from '../lib/statement-files';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { aiImageSize } from '../lib/ai-image';
+import { themedStyles, useTheme } from './theme';
 
 async function shrinkForAi(asset) {
   const context = ImageManipulator.manipulate(asset.uri);
@@ -65,6 +66,8 @@ function detectedImageMimeType(base64, fallback) {
 }
 
 function EntryRow({ row, onEdit, disabled }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const account = row.toAssetName ? row.assetName + ' → ' + row.toAssetName : row.assetName;
   const label = row.title + ', ' + money(row.amount) + ', ' + account;
   return (
@@ -75,12 +78,13 @@ function EntryRow({ row, onEdit, disabled }) {
         <Text style={styles.meta}>{account}</Text>
       </View>
       <Text style={styles.strong}>{money(row.amount)}</Text>
-      <PocketIcon name="chevron" size={15} color={pocket.muted} />
+      <PocketIcon name="chevron" size={15} color={colors.muted} />
     </TouchableOpacity>
   );
 }
 
 function Report({ report, language, onEdit, disabled }) {
+  const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
   return (
     <View style={styles.reply}>
@@ -107,6 +111,8 @@ function Report({ report, language, onEdit, disabled }) {
 }
 
 export default function FinanceHelper(props) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [expanded, setExpanded] = useState(Boolean(props.initialReport));
   const [keyboardTop, setKeyboardTop] = useState(null);
   const [frame, setFrame] = useState({ top: 0, bottom: 0 });
@@ -377,10 +383,10 @@ export default function FinanceHelper(props) {
           if (message.kind === 'analysis') return <Report key={index} language={message.language}
             report={message.report ?? spendingReview({ ...props, ...message, now: new Date(message.createdAt) })}
             onEdit={row => { const current = rowsById.get(row.id); if (current) props.onEdit(current); }} disabled={busy} />;
-          if (message.kind === 'user') return <View key={index} style={[styles.reply, { alignSelf: 'flex-end', backgroundColor: pocket.blush, maxWidth: '90%' }]}><Text style={styles.paragraph}>{message.text}</Text></View>;
+          if (message.kind === 'user') return <View key={index} style={[styles.reply, { alignSelf: 'flex-end', backgroundColor: colors.blush, maxWidth: '90%' }]}><Text style={styles.paragraph}>{message.text}</Text></View>;
           if (message.kind === 'text') return <View key={index} style={styles.reply}><Text style={styles.paragraph}>{message.text}</Text></View>;
           return <View key={index} style={styles.reply}>
-            <View style={styles.line}><PocketIcon name="check" color={pocket.action} size={20} />
+            <View style={styles.line}><PocketIcon name="check" color={colors.action} size={20} />
               <Text accessibilityLiveRegion="polite" style={[styles.strong, styles.grow]}>
                 {actionLabel(message.language, message.undone ? 'undone' : 'recorded')} · {message.rows.length}
               </Text>
@@ -407,7 +413,7 @@ export default function FinanceHelper(props) {
       </View>}
       {Boolean(error) && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       {busy && <View accessibilityLiveRegion="polite" style={styles.line}>
-        <ActivityIndicator size="small" color={pocket.action} />
+        <ActivityIndicator size="small" color={colors.action} />
         <Text style={styles.meta}>{actionLabel(language, 'thinking')}</Text>
       </View>}
       <View style={styles.composer}>
@@ -415,25 +421,25 @@ export default function FinanceHelper(props) {
           <View style={styles.attachment}>
             {attachment.kind === 'image'
               ? <Image source={{ uri: attachment.uri }} style={styles.attachmentThumb} resizeMode="cover" />
-              : <View style={styles.attachmentFile}><PocketIcon name="receipt" size={18} color={pocket.action} /></View>}
+              : <View style={styles.attachmentFile}><PocketIcon name="receipt" size={18} color={colors.action} /></View>}
             <Text numberOfLines={1} style={styles.attachmentName}>{attachment.name}</Text>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'removeAttachment')}
               disabled={busy} onPress={() => setAttachment(null)} style={styles.attachmentRemove}>
-              <PocketIcon name="close" size={16} color={pocket.muted} />
+              <PocketIcon name="close" size={16} color={colors.muted} />
             </TouchableOpacity>
           </View>
         ) : (
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'attach')}
             disabled={!loaded || busy || Boolean(pending)} onPress={pickAttachment}
             style={[styles.attachButton, (busy || pending) && styles.dim]}>
-            <PocketIcon name="plus" size={20} color={pocket.action} />
+            <PocketIcon name="plus" size={20} color={colors.action} />
             <Text style={styles.attachLabel}>{tr('Attach', 'Lampir', '附件')}</Text>
           </TouchableOpacity>
         )}
         <TextInput accessibilityLabel={actionLabel(language, 'input')} value={input} onChangeText={setInput}
           autoFocus={!props.initialReport} editable={loaded && !busy && !pending} maxLength={2000}
           multiline textAlignVertical="top" blurOnSubmit={false}
-          placeholder={tr('Breakfast 5, TNG', 'Sarapan 5, TNG', '早餐五块，TNG')} placeholderTextColor={pocket.muted}
+          placeholder={tr('Breakfast 5, TNG', 'Sarapan 5, TNG', '早餐五块，TNG')} placeholderTextColor={colors.muted}
           style={styles.input} />
         {attachment ? (
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={actionLabel(language, 'send')}
@@ -460,42 +466,42 @@ export default function FinanceHelper(props) {
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#2F292655', paddingHorizontal: 10 },
-  sheet: { backgroundColor: pocket.paper, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 8, gap: 8, flexShrink: 1,
-    borderWidth: 1, borderColor: pocket.line },
-  handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: pocket.line, alignSelf: 'center', marginTop: 8 },
+const useStyles = themedStyles(colors => ({
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.chatOverlay, paddingHorizontal: 10 },
+  sheet: { backgroundColor: colors.paper, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 8, gap: 8, flexShrink: 1,
+    borderWidth: 1, borderColor: colors.line },
+  handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: colors.line, alignSelf: 'center', marginTop: 8 },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  expandLabel: { color: pocket.action, fontSize: 13, fontWeight: '700' },
+  expandLabel: { color: colors.action, fontSize: 13, fontWeight: '700' },
   grow: { flex: 1 }, body: { paddingVertical: 14, gap: 12 },
   intro: { alignItems: 'center', paddingVertical: 16, gap: 8 },
-  cup: { width: 90, height: 70 }, introText: { fontSize: 22, fontWeight: '700', color: pocket.ink },
+  cup: { width: 90, height: 70 }, introText: { fontSize: 22, fontWeight: '700', color: colors.ink },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 3, flexWrap: 'wrap' },
-  chip: { minHeight: 42, borderWidth: 1, borderColor: pocket.line, borderRadius: 15, paddingHorizontal: 11,
-    paddingVertical: 8, justifyContent: 'center', backgroundColor: pocket.white },
-  chipText: { color: pocket.action, fontSize: 14, fontWeight: '600' },
-  reply: { backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 16,
-    padding: 13, gap: 8 }, heading: { color: pocket.ink, fontSize: 19, fontWeight: '700' },
-  paragraph: { color: pocket.ink, fontSize: 15, lineHeight: 22 }, strong: { color: pocket.ink, fontWeight: '700', fontSize: 15 },
-  meta: { color: pocket.muted, fontSize: 13 }, line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  entry: { minHeight: 46, borderTopWidth: 1, borderTopColor: pocket.line, paddingTop: 7, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  tip: { backgroundColor: pocket.mint, padding: 10, borderRadius: 10 },
+  chip: { minHeight: 42, borderWidth: 1, borderColor: colors.line, borderRadius: 15, paddingHorizontal: 11,
+    paddingVertical: 8, justifyContent: 'center', backgroundColor: colors.surface },
+  chipText: { color: colors.action, fontSize: 14, fontWeight: '600' },
+  reply: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 16,
+    padding: 13, gap: 8 }, heading: { color: colors.ink, fontSize: 19, fontWeight: '700' },
+  paragraph: { color: colors.ink, fontSize: 15, lineHeight: 22 }, strong: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  meta: { color: colors.muted, fontSize: 13 }, line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  entry: { minHeight: 46, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 7, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tip: { backgroundColor: colors.mint, padding: 10, borderRadius: 10 },
   budgets: { gap: 4, paddingTop: 4 },
   budgetRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   budgetName: { flex: 1 },
-  over: { color: pocket.danger, fontWeight: '700' },
-  error: { color: pocket.danger, paddingVertical: 6 }, composer: { flexDirection: 'row', gap: 8, paddingVertical: 8 },
-  input: { color: pocket.ink, backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 15,
-    flex: 1, paddingHorizontal: 13, paddingTop: 13, minHeight: 76, maxHeight: 120, fontSize: 16 }, send: { backgroundColor: pocket.action,
-    borderRadius: 15, paddingHorizontal: 15, justifyContent: 'center' }, sendText: { color: pocket.white, fontWeight: '700' },
-  attachButton: { minHeight: 44, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: pocket.line,
-    backgroundColor: pocket.white, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  attachLabel: { color: pocket.action, fontSize: 11, fontWeight: '700' },
-  attachment: { minHeight: 44, maxWidth: 110, borderRadius: 15, borderWidth: 1, borderColor: pocket.line,
-    backgroundColor: pocket.white, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, gap: 4 },
+  over: { color: colors.danger, fontWeight: '700' },
+  error: { color: colors.danger, paddingVertical: 6 }, composer: { flexDirection: 'row', gap: 8, paddingVertical: 8 },
+  input: { color: colors.ink, backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 15,
+    flex: 1, paddingHorizontal: 13, paddingTop: 13, minHeight: 76, maxHeight: 120, fontSize: 16 }, send: { backgroundColor: colors.action,
+    borderRadius: 15, paddingHorizontal: 15, justifyContent: 'center' }, sendText: { color: colors.onFill, fontWeight: '700' },
+  attachButton: { minHeight: 44, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: colors.line,
+    backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  attachLabel: { color: colors.action, fontSize: 11, fontWeight: '700' },
+  attachment: { minHeight: 44, maxWidth: 110, borderRadius: 15, borderWidth: 1, borderColor: colors.line,
+    backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, gap: 4 },
   attachmentThumb: { width: 32, height: 32, borderRadius: 8 },
-  attachmentFile: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.mint },
-  attachmentName: { flex: 1, color: pocket.muted, fontSize: 11 },
+  attachmentFile: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mint },
+  attachmentName: { flex: 1, color: colors.muted, fontSize: 11 },
   attachmentRemove: { width: 28, height: 44, alignItems: 'center', justifyContent: 'center' },
   dim: { opacity: 0.5 },
-});
+}));

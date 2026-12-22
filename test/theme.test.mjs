@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { darkColors, lightColors, palettes, savedTheme, themeScheme } from '../lib/theme-colors.js';
 import { pastelSwatches } from '../lib/budget-icons.js';
 
@@ -132,4 +133,28 @@ test('an unknown saved theme follows the phone', () => {
   assert.equal(themeScheme('system', 'dark'), 'dark');
   assert.equal(themeScheme('system', 'light'), 'light');
   assert.equal(themeScheme('system', null), 'light');
+});
+
+const root = new URL('../', import.meta.url);
+const sources = ['App.js', 'widget-task-handler.js', ...['screens', 'widgets'].flatMap(folder =>
+  readdirSync(new URL(folder, root)).map(name => folder + '/' + name))].map(path => [path, readFileSync(new URL(path, root), 'utf8')]);
+
+test('screens and widgets take every colour from the palettes', () => {
+  // Nothing needs an exception today. If something does, list it here with the reason.
+  const allowed = new Set();
+  const loose = sources.flatMap(([path, source]) =>
+    [...source.matchAll(/#[0-9A-Fa-f]{3,8}\b|\b(?:rgb|hsl)a?\([^)]*\)|(?<=["'])(?:white|black|gr[ae]y|red|green|blue)(?=["'])/g)]
+      .map(([color]) => path + ' ' + color)).filter(use => !allowed.has(use));
+  assert.deepEqual(loose, []);
+});
+
+test('every colour name a screen uses is in the palette, and none is left over', () => {
+  const used = new Set();
+  for (const [path, source] of sources) {
+    for (const [, name] of source.matchAll(/\bcolors\.(\w+)/g)) {
+      assert.ok(Object.hasOwn(lightColors, name), path + ' uses ' + name);
+      used.add(name);
+    }
+  }
+  assert.deepEqual(Object.keys(lightColors).filter(name => !used.has(name)), []);
 });

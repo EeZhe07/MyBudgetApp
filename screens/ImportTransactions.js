@@ -3,13 +3,14 @@ import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Text } from './PocketText';
-import { PocketIcon, ScreenTitle, TextAction, pocket, pocketLayout } from './budgetUi';
+import { PocketIcon, ScreenTitle, TextAction, usePocketLayout } from './budgetUi';
 import {
   buildCsvDrafts, dateFormats, excelSheetToRows, guessFieldMap, parseCsv,
   parseExcel, parseXml, resolveDay, toReviewDrafts,
 } from '../lib/import-transactions';
 import ImportReview from './ImportReview';
 import { isExcelStatement, readStatement } from '../lib/statement-files';
+import { themedStyles, useTheme } from './theme';
 
 const fieldNames = {
   date: 'Date', description: 'Description', amount: 'Amount', type: 'Type (expense/income/transfer)',
@@ -38,6 +39,9 @@ function base64ToBytes(base64) {
 // export from another finance app, map fields locally, and review the batch
 // in the shared sheet before anything is saved.
 export default function ImportTransactions({ assets, categories, transactions, defaultAccountId, onImport, onBack, initialFile, initialMessage, initialFileName }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const [file, setFile] = useState(null);
   const [sheets, setSheets] = useState(null);
   const [sheetIndex, setSheetIndex] = useState(0);
@@ -131,7 +135,7 @@ export default function ImportTransactions({ assets, categories, transactions, d
     <View style={[pocketLayout.screen, styles.screen]}>
       <View style={styles.topRow}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to settings" onPress={onBack} style={styles.backButton}>
-          <PocketIcon name="back" size={22} color={pocket.ink} />
+          <PocketIcon name="back" size={22} color={colors.ink} />
         </TouchableOpacity>
         <ScreenTitle>Import transactions</ScreenTitle>
         <View style={{ width: 44 }} />
@@ -143,13 +147,13 @@ export default function ImportTransactions({ assets, categories, transactions, d
           {fileMessage ? <Text style={styles.sectionBody}>File context: {fileMessage}</Text> : null}
           {file ? (
             <View style={styles.fileRow}>
-              <PocketIcon name="receipt" size={18} color={pocket.action} />
+              <PocketIcon name="receipt" size={18} color={colors.action} />
               <Text numberOfLines={1} style={styles.fileName}>{file.name}</Text>
               <TextAction label="Change file" onPress={pickFile} />
             </View>
           ) : (
             <TouchableOpacity accessibilityRole="button" style={styles.pickButton} onPress={pickFile}>
-              <PocketIcon name="upload" size={20} color={pocket.action} />
+              <PocketIcon name="upload" size={20} color={colors.action} />
               <Text style={styles.pickText}>Choose a .csv or .xlsx file</Text>
             </TouchableOpacity>
           )}
@@ -238,7 +242,7 @@ export default function ImportTransactions({ assets, categories, transactions, d
         {mapReady && (
           <TouchableOpacity accessibilityRole="button" style={styles.reviewButton} onPress={startReview}>
             <Text style={styles.reviewText}>Review transactions</Text>
-            <PocketIcon name="chevron" size={16} color={pocket.white} />
+            <PocketIcon name="chevron" size={16} color={colors.onFill} />
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -253,6 +257,8 @@ export default function ImportTransactions({ assets, categories, transactions, d
 }
 
 function FieldPicker({ label, value, options, onChange, hint }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const selected = value != null ? options[value] : null;
   return (
@@ -260,7 +266,7 @@ function FieldPicker({ label, value, options, onChange, hint }) {
       <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={styles.fieldRow}>
         <Text style={styles.fieldLabel}>{label}</Text>
         <Text numberOfLines={1} style={styles.fieldValue}>{selected ?? 'Not mapped'}</Text>
-        <PocketIcon name={open ? 'down' : 'chevron'} size={15} color={pocket.muted} />
+        <PocketIcon name={open ? 'down' : 'chevron'} size={15} color={colors.muted} />
       </TouchableOpacity>
       {open && (
         <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
@@ -293,39 +299,39 @@ function parseCsvDateNeedsFormat(date) {
   return Boolean(match) && Number(match[1]) <= 12 && Number(match[2]) <= 12;
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   screen: { flex: 1 },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   backButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   body: { gap: 12 },
   intro: { padding: 16, gap: 10 },
-  introTitle: { color: pocket.action, fontWeight: '800', fontSize: 20 },
-  introBody: { color: pocket.muted, fontSize: 13, lineHeight: 19 },
+  introTitle: { color: colors.action, fontWeight: '800', fontSize: 20 },
+  introBody: { color: colors.muted, fontSize: 13, lineHeight: 19 },
   fileRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  fileName: { flex: 1, color: pocket.ink, fontWeight: '700', fontSize: 14 },
-  pickButton: { minHeight: 48, borderRadius: 12, backgroundColor: pocket.mint, flexDirection: 'row',
+  fileName: { flex: 1, color: colors.ink, fontWeight: '700', fontSize: 14 },
+  pickButton: { minHeight: 48, borderRadius: 12, backgroundColor: colors.mint, flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', gap: 8 },
-  pickText: { color: pocket.action, fontWeight: '700' },
+  pickText: { color: colors.action, fontWeight: '700' },
   section: { padding: 14, gap: 8 },
-  sectionTitle: { color: pocket.ink, fontWeight: '700', fontSize: 15, marginTop: 4 },
-  sectionBody: { color: pocket.muted, fontSize: 13, lineHeight: 18 },
+  sectionTitle: { color: colors.ink, fontWeight: '700', fontSize: 15, marginTop: 4 },
+  sectionBody: { color: colors.muted, fontSize: 13, lineHeight: 18 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  chip: { borderWidth: 1, borderColor: pocket.line, borderRadius: 15, paddingHorizontal: 11, paddingVertical: 8,
-    backgroundColor: pocket.paper, minHeight: 40, justifyContent: 'center' },
-  chipSelected: { borderColor: pocket.action, backgroundColor: pocket.mint },
-  chipText: { color: pocket.action, fontSize: 13, fontWeight: '600' },
+  chip: { borderWidth: 1, borderColor: colors.line, borderRadius: 15, paddingHorizontal: 11, paddingVertical: 8,
+    backgroundColor: colors.paper, minHeight: 40, justifyContent: 'center' },
+  chipSelected: { borderColor: colors.action, backgroundColor: colors.mint },
+  chipText: { color: colors.action, fontSize: 13, fontWeight: '600' },
   chipTextSelected: { fontWeight: '800' },
   field: { gap: 5 },
   fieldRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: pocket.line },
-  fieldLabel: { width: 140, color: pocket.ink, fontWeight: '700', fontSize: 13 },
-  fieldValue: { flex: 1, color: pocket.muted, fontSize: 13, textAlign: 'right' },
-  hint: { color: pocket.muted, fontSize: 12 },
-  sampleRow: { flexDirection: 'row', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line, paddingTop: 7 },
-  sampleIndex: { color: pocket.muted, fontSize: 12, minWidth: 16 },
-  sampleText: { flex: 1, color: pocket.ink, fontSize: 13, lineHeight: 18 },
-  error: { color: pocket.danger, paddingVertical: 6 },
-  reviewButton: { minHeight: 52, borderRadius: 15, backgroundColor: pocket.action, flexDirection: 'row',
+    borderTopColor: colors.line },
+  fieldLabel: { width: 140, color: colors.ink, fontWeight: '700', fontSize: 13 },
+  fieldValue: { flex: 1, color: colors.muted, fontSize: 13, textAlign: 'right' },
+  hint: { color: colors.muted, fontSize: 12 },
+  sampleRow: { flexDirection: 'row', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 7 },
+  sampleIndex: { color: colors.muted, fontSize: 12, minWidth: 16 },
+  sampleText: { flex: 1, color: colors.ink, fontSize: 13, lineHeight: 18 },
+  error: { color: colors.danger, paddingVertical: 6 },
+  reviewButton: { minHeight: 52, borderRadius: 15, backgroundColor: colors.action, flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', gap: 6 },
-  reviewText: { color: pocket.white, fontWeight: '800', fontSize: 16 },
-});
+  reviewText: { color: colors.onFill, fontWeight: '800', fontSize: 16 },
+}));
