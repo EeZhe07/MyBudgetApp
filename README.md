@@ -49,6 +49,7 @@ Alerts with other wording can go to ILMU when **AI for unfamiliar alerts** is on
 | Track savings, debts and balances | **Assets** for accounts and liabilities, or **Savings goals** on Home to track a goal. |
 | Take your data with you | **Settings → Backups and exports** for a JSON backup, restore or CSV export. |
 | Enter a purchase from the launcher | The Android quick-entry widget or an app shortcut. |
+| Change how the app looks | **Settings → Appearance** to follow the phone, or to stay on Light or Dark. Home screen widgets always follow the phone. |
 
 Existing installations migrate older AsyncStorage and SQLite records on first launch. If your records are only in Supabase, download them with the old installation before switching. Settings accepts versions 1–5 of the JSON backup and exports version 5, which app versions before 1.3.0 cannot restore. Keep exported files private because they contain readable financial records.
 

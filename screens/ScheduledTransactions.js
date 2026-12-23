@@ -1,14 +1,17 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Text } from './PocketText';
 import { awaitingPayment, recurringAccounts, waitsForPayment } from '../lib/budget-recurring';
-import { EmptyState, MoneyText, PageHeader, PrimaryButton, SectionHeader, TextAction, pocket, pocketLayout } from './budgetUi';
+import { EmptyState, MoneyText, PageHeader, PrimaryButton, SectionHeader, TextAction, usePocketLayout } from './budgetUi';
+import { themedStyles } from './theme';
 
 const frequencies = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
 const mediumDate = day => new Date(day + 'T12:00:00').toLocaleDateString('en-MY', { dateStyle: 'medium' });
 
 export default function ScheduledTransactions({ rules, assets, reminderIssue, suggestions = [], onSuggestion, onIgnore,
   onBack, onAdd, onEdit, onDelete, onRecord, onSkip, onReminderSettings }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const allowed = assets.some(asset => !asset.archived);
   return (
     <ScrollView style={pocketLayout.screen} contentContainerStyle={pocketLayout.content}>
@@ -75,13 +78,13 @@ export default function ScheduledTransactions({ rules, assets, reminderIssue, su
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   card: { padding: 14, gap: 5 },
   heading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
-  title: { color: pocket.ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
+  title: { color: colors.ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   amount: { fontSize: 16 },
-  meta: { color: pocket.muted, fontSize: 14, lineHeight: 20 },
-  due: { color: pocket.danger, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  meta: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  due: { color: colors.danger, fontSize: 14, lineHeight: 20, fontWeight: '700' },
   suggestions: { gap: 10 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-});
+}));

@@ -5,13 +5,12 @@ import { accountHistory, localDay, paymentSources, transactionDay } from '../lib
 import { accountAppearance, goalAppearance } from '../lib/budget-icons';
 import { monthlySavingsPace } from '../lib/budget-insights';
 import BalanceTrend from './BalanceTrend';
-import {
-  CategoryBadge, EmptyState, LedgerList, MoneyText, PageHeader, PocketIcon, PrimaryButton,
-  SectionHeader, TextAction, categoryLabel, groupTransactions, money, pocket, pocketLayout,
-  transactionAmount, transactionLabel,
-} from './budgetUi';
+import { CategoryBadge, EmptyState, LedgerList, MoneyText, PageHeader, PocketIcon, PrimaryButton, SectionHeader, TextAction,
+  categoryLabel, groupTransactions, money, usePocketLayout, transactionAmount, transactionLabel } from './budgetUi';
+import { themedStyles } from './theme';
 
 function MenuButton({ onPress, label }) {
+  const styles = useStyles();
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.menu}>
       <PocketIcon name="dots" />
@@ -20,6 +19,8 @@ function MenuButton({ onPress, label }) {
 }
 
 export function AccountDetail({ account, transactions, categories, onBack, onMenu, onRecord, onAdjust, onReceipt, recordActions, children }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const entries = transactions.filter(item => item.subType !== 'opening' &&
     (item.assetId === account.id || (item.subType === 'internal' && item.toAssetId === account.id)));
   const trend = accountHistory(account, transactions);
@@ -57,6 +58,8 @@ export function AccountDetail({ account, transactions, categories, onBack, onMen
 
 export function Receipt({ entry, categories, backLabel, goalName, originalExpense, repayments, netCost, reviewDay,
   onAddRepayment, onOpenRelated, onBack, onEdit, onMenu }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const category = categories[entry.type]?.find(item => item.id === entry.categoryId);
   const type = originalExpense ? 'Repayment' : { expense: 'Expense', income: 'Income', transfer: 'Transfer' }[entry.type];
   const entryType = { goal_deposit: 'Goal deposit', adjustment: 'Balance adjustment', opening: 'Opening balance' }[entry.subType] ?? type;
@@ -113,6 +116,8 @@ export function Receipt({ entry, categories, backLabel, goalName, originalExpens
 }
 
 export function GoalDetail({ goal, transactions, categories, onBack, onMenu, onDeposit, onReceipt, recordActions }) {
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const saved = goal.savedAmount ?? goal.saved_amount;
   const target = goal.targetAmount ?? goal.target_amount;
   const reached = saved >= target;
@@ -160,21 +165,21 @@ export function GoalDetail({ goal, transactions, categories, onBack, onMenu, onD
   );
 }
 
-const styles = StyleSheet.create({
-  menu: { minWidth: 48, minHeight: 48, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.white, borderWidth: 1, borderColor: pocket.line },
+const useStyles = themedStyles(colors => ({
+  menu: { minWidth: 48, minHeight: 48, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   panel: { padding: 16, gap: 8 },
   section: { gap: 8 },
-  meta: { color: pocket.muted, fontSize: 14 },
-  pace: { color: pocket.action, fontSize: 14, fontWeight: '700' },
-  title: { color: pocket.ink, fontSize: 20, fontWeight: '600' },
+  meta: { color: colors.muted, fontSize: 14 },
+  pace: { color: colors.action, fontSize: 14, fontWeight: '700' },
+  title: { color: colors.ink, fontSize: 20, fontWeight: '600' },
   hero: { fontSize: 36 },
   info: { paddingHorizontal: 16 },
   field: { paddingVertical: 12, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: pocket.line },
-  value: { color: pocket.ink, fontSize: 16, flexShrink: 1, textAlign: 'right' },
-  photoCard: { width: '100%', aspectRatio: 1, borderRadius: 24, overflow: 'hidden', backgroundColor: pocket.mint, justifyContent: 'flex-end', padding: 10 },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  value: { color: colors.ink, fontSize: 16, flexShrink: 1, textAlign: 'right' },
+  photoCard: { width: '100%', aspectRatio: 1, borderRadius: 24, overflow: 'hidden', backgroundColor: colors.mint, justifyContent: 'flex-end', padding: 10 },
   goalImage: { width: '100%', height: '100%' },
-  photoCaption: { backgroundColor: 'rgba(255,253,249,0.92)', borderColor: '#FFFDF9' },
-  track: { height: 5, borderRadius: 4, backgroundColor: pocket.line, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: pocket.action },
-});
+  photoCaption: { backgroundColor: colors.photoCaption, borderColor: colors.photoCaptionLine },
+  track: { height: 5, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: colors.action },
+}));

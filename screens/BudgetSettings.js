@@ -2,24 +2,60 @@ import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { lucideLicense } from '../assets/lucide-license';
 import { paymentSources } from '../lib/budget-store';
+import { themeChoices } from '../lib/theme-colors';
 import { Text, TextInput } from './PocketText';
-import { ScreenTitle, PocketIcon, SectionHeader, TextAction, pocket, pocketLayout } from './budgetUi';
+import { ScreenTitle, PocketIcon, SectionHeader, TextAction, usePocketLayout } from './budgetUi';
+import { themedStyles, useTheme } from './theme';
 
 function ActionRow({ icon, label, description, onPress, divided, expanded }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityState={expanded == null ? undefined : { expanded }}
       onPress={onPress} style={[styles.actionRow, divided && styles.divider]}>
-      <View style={styles.actionIcon}><PocketIcon name={icon} size={18} color={pocket.action} /></View>
+      <View style={styles.actionIcon}><PocketIcon name={icon} size={18} color={colors.action} /></View>
       <View style={styles.grow}>
         <Text style={styles.rowTitle}>{label}</Text>
         {description && <Text style={styles.body}>{description}</Text>}
       </View>
-      <PocketIcon name={expanded ? 'down' : 'chevron'} size={16} color={pocket.muted} />
+      <PocketIcon name={expanded ? 'down' : 'chevron'} size={16} color={colors.muted} />
     </TouchableOpacity>
   );
 }
 
+function Segments({ options, selected, onSelect }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.segment} accessibilityRole="radiogroup">
+      {options.map(([value, label]) => (
+        <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: selected === value }}
+          onPress={() => onSelect(value)} style={[styles.segmentItem, selected === value && styles.segmentActive]}>
+          <Text style={[styles.segmentText, selected === value && styles.segmentTextActive]}>{label}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
+function AppearanceSection() {
+  const { theme, setTheme } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
+  return (
+    <View style={styles.section}>
+      <SectionHeader title="Appearance" />
+      <View style={[pocketLayout.card, styles.list, styles.helperCard]}>
+        <Segments options={themeChoices} selected={theme} onSelect={setTheme} />
+        <Text style={styles.body}>Home screen widgets always follow the phone.</Text>
+      </View>
+    </View>
+  );
+}
+
 function UpdateSection({ version, supported, enabled, latest, checking, message, onToggle, onCheck, onDownload }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const size = latest?.size ? Math.round(latest.size / 1048576) + ' MB · ' : '';
   return (
     <View style={styles.section}>
@@ -33,7 +69,7 @@ function UpdateSection({ version, supported, enabled, latest, checking, message,
               : 'Test builds are installed from a computer, so they do not check for updates.'}</Text>
           </View>
           {supported && <Switch accessibilityLabel="Check for updates daily" value={enabled} onValueChange={onToggle}
-            trackColor={{ false: '#D8CBBD', true: '#8FBAB1' }} thumbColor={enabled ? pocket.action : pocket.white} />}
+            trackColor={{ false: colors.switchOff, true: colors.switchOn }} thumbColor={enabled ? colors.action : colors.switchThumb} />}
         </View>
         {supported && latest && <ActionRow icon="download" label={'Download version ' + latest.version}
           description={size + 'Opens in your browser. Install it over this app and your records stay.'} onPress={onDownload} divided />}
@@ -51,6 +87,9 @@ function UpdateSection({ version, supported, enabled, latest, checking, message,
 const formatTime = time => new Date(time).toLocaleString('en-MY');
 
 function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveKey, address, health, onTest, onSave }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const [editing, setEditing] = useState(null); // 'key' | 'address' | null
   const [draft, setDraft] = useState('');
   const [error, setError] = useState(null);
@@ -66,14 +105,7 @@ function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveK
     <View style={styles.section}>
       <SectionHeader title="AI helper" />
       <View style={[pocketLayout.card, styles.list, styles.helperCard]}>
-        <View style={styles.segment} accessibilityRole="radiogroup">
-          {[['direct', 'Direct'], ['helper', 'USB helper']].map(([value, label]) => (
-            <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
-              onPress={() => { close(); onMode(value); }} style={[styles.segmentItem, mode === value && styles.segmentActive]}>
-              <Text style={[styles.segmentText, mode === value && styles.segmentTextActive]}>{label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <Segments options={[['direct', 'Direct'], ['helper', 'USB helper']]} selected={mode} onSelect={value => { close(); onMode(value); }} />
         <Text style={styles.body}>
           {direct
             ? 'The app sends AI requests straight to ILMU using your key, stored encrypted on this phone. Works anywhere with internet.'
@@ -83,7 +115,8 @@ function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveK
           <>
             <TextInput accessibilityLabel={editing === 'key' ? 'ILMU API key' : 'AI helper address'} value={draft} onChangeText={setDraft}
               autoCapitalize="none" autoCorrect={false} secureTextEntry={editing === 'key'} keyboardType={editing === 'key' ? 'default' : 'url'}
-              style={styles.input} placeholder={editing === 'key' ? 'Paste your ILMU API key' : 'http://127.0.0.1:4319'} />
+              style={styles.input} placeholder={editing === 'key' ? 'Paste your ILMU API key' : 'http://127.0.0.1:4319'}
+              placeholderTextColor={colors.systemHint} />
             {error && <Text style={[styles.body, styles.warn]}>{error}</Text>}
             <View style={styles.row}>
               <TextAction label="Save" onPress={save} />
@@ -125,6 +158,8 @@ function HelperSection({ mode, onMode, keySaved, keyEnding, onSaveKey, onRemoveK
 // Transfer alerts name who received the money: your own name means a move between your
 // accounts, anyone else means a payment.
 function OwnNamesRow({ value, onSave }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [draft, setDraft] = useState(null);
   return (
     <View style={[styles.sourceRow, styles.divider, styles.ownNames]}>
@@ -140,7 +175,8 @@ function OwnNamesRow({ value, onSave }) {
         ) : (
           <>
             <TextInput accessibilityLabel="Your name on transfers" value={draft} onChangeText={setDraft} autoCapitalize="characters"
-              autoCorrect={false} style={styles.input} placeholder="Your full name. Separate other spellings with commas." />
+              autoCorrect={false} style={styles.input} placeholder="Your full name. Separate other spellings with commas."
+              placeholderTextColor={colors.systemHint} />
             <View style={styles.row}>
               <TextAction label="Save" onPress={() => { onSave(draft); setDraft(null); }} />
               <TextAction label="Cancel" onPress={() => setDraft(null)} />
@@ -164,6 +200,9 @@ export default function BudgetSettings({
   onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
   onInbox, ownNames, onOwnNames, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, scheduleNote, update,
 }) {
+  const { colors, scheme } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
   const enabledCount = sources.filter(([source]) => capture?.sources?.[source]?.enabled).length;
@@ -182,7 +221,7 @@ export default function BudgetSettings({
             <>
               <View style={styles.captureCard}>
                 <View style={styles.captureHeader}>
-                  <View style={styles.captureIcon}><PocketIcon name="bell" color={pocket.action} /></View>
+                  <View style={styles.captureIcon}><PocketIcon name="bell" color={colors.action} /></View>
                   <View style={styles.grow}>
                     <Text style={styles.featureTitle}>Automatic payment capture</Text>
                     <Text style={[styles.body, health.warn && styles.warn]}>{health.label}</Text>
@@ -221,7 +260,7 @@ export default function BudgetSettings({
                   <Text style={styles.permissionText}>
                     {capture.granted ? 'Manage notification access' : 'Enable notification access'}
                   </Text>
-                  <PocketIcon name="chevron" size={16} color={pocket.action} />
+                  <PocketIcon name="chevron" size={16} color={colors.action} />
                 </TouchableOpacity>
               </View>
               <View style={[pocketLayout.card, styles.list]}>
@@ -244,7 +283,7 @@ export default function BudgetSettings({
                       </View>
                       <Switch accessibilityLabel={label + ' capture'} value={status?.enabled ?? false}
                         onValueChange={enabled => onToggle(source, enabled)}
-                        trackColor={{ false: '#D8CBBD', true: '#8FBAB1' }} thumbColor={status?.enabled ? pocket.action : pocket.white} />
+                        trackColor={{ false: colors.switchOff, true: colors.switchOn }} thumbColor={status?.enabled ? colors.action : colors.switchThumb} />
                     </View>
                   );
                 })}
@@ -254,7 +293,8 @@ export default function BudgetSettings({
                     <Text style={styles.rowTitle}>AI for unfamiliar alerts</Text>
                     <Text style={styles.body}>Send transaction words and RM amounts from enabled apps to ILMU through the AI helper below. In Direct mode this happens as alerts arrive, even with the app closed. Review suggested payments and money received in your inbox.</Text>
                   </View>
-                  <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle} />
+                  <Switch accessibilityLabel="Use AI for unfamiliar bank alerts" value={capture.aiEnabled} onValueChange={onAiToggle}
+                    {...(scheme === 'dark' && { trackColor: { false: colors.switchOff, true: colors.switchOn }, thumbColor: capture.aiEnabled ? colors.action : colors.switchThumb })} />
                 </View>}
                 {capture.aiEnabled && (aiCaptureError || capture.aiError || capture.aiQueued > 0) && (
                   <View style={styles.notice}>
@@ -300,6 +340,8 @@ export default function BudgetSettings({
         </View>
       </View>
 
+      <AppearanceSection />
+
       {update && <UpdateSection {...update} />}
 
       <Text style={styles.footer}>Android also backs up your budget to your Google account and restores it when you reinstall the app or set up a new phone (turn on Backup by Google in Android settings). Your ILMU key is not included. Export a backup to keep a copy you can restore any time.</Text>
@@ -308,38 +350,38 @@ export default function BudgetSettings({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   section: { gap: 10 },
   list: { paddingHorizontal: 14 },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, paddingVertical: 10 },
-  actionIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.paper },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },
+  actionIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.well },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   grow: { flex: 1, gap: 3 },
-  rowTitle: { color: pocket.ink, fontWeight: '700', fontSize: 15 },
-  body: { color: pocket.muted, fontSize: 13, lineHeight: 18 },
-  featureTitle: { color: pocket.action, fontWeight: '800', fontSize: 20 },
-  captureCard: { backgroundColor: pocket.mint, borderRadius: 24, padding: 16, gap: 12 },
+  rowTitle: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  body: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  featureTitle: { color: colors.action, fontWeight: '800', fontSize: 20 },
+  captureCard: { backgroundColor: colors.feature, borderRadius: 24, padding: 16, gap: 12 },
   captureHeader: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  captureIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: pocket.white },
-  permissionButton: { minHeight: 44, borderRadius: 12, backgroundColor: pocket.white, flexDirection: 'row', alignItems: 'center',
+  captureIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised },
+  permissionButton: { minHeight: 44, borderRadius: 12, backgroundColor: colors.raised, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', paddingHorizontal: 12, gap: 8 },
-  permissionText: { flex: 1, color: pocket.action, fontWeight: '700', fontSize: 14 },
+  permissionText: { flex: 1, color: colors.action, fontWeight: '700', fontSize: 14 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', minHeight: 49, paddingLeft: 12, paddingVertical: 4, gap: 8 },
   ownNames: { paddingRight: 12, paddingVertical: 10 },
   error: { padding: 14, gap: 4 },
-  warn: { color: '#A4462F' },
+  warn: { color: colors.warn },
   helperCard: { paddingVertical: 14, gap: 6 },
   row: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },
-  segment: { flexDirection: 'row', backgroundColor: pocket.paper, borderRadius: 12, padding: 3, gap: 3 },
+  segment: { flexDirection: 'row', backgroundColor: colors.paper, borderRadius: 12, padding: 3, gap: 3 },
   segmentItem: { flex: 1, minHeight: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  segmentActive: { backgroundColor: pocket.white },
-  segmentText: { color: pocket.muted, fontWeight: '700', fontSize: 14 },
-  segmentTextActive: { color: pocket.action },
-  input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, paddingHorizontal: 12,
-    color: pocket.ink, backgroundColor: pocket.white, fontSize: 14 },
+  segmentActive: { backgroundColor: colors.raised },
+  segmentText: { color: colors.muted, fontWeight: '700', fontSize: 14, textAlign: 'center' },
+  segmentTextActive: { color: colors.action },
+  input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 12,
+    color: colors.ink, backgroundColor: colors.surface, fontSize: 14 },
   updateRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, paddingVertical: 10 },
   updateFooter: { paddingVertical: 8, gap: 2 },
-  notice: { paddingLeft: 12, paddingVertical: 8, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },
-  footer: { textAlign: 'center', color: pocket.muted, fontSize: 12, marginTop: 4 },
+  notice: { paddingLeft: 12, paddingVertical: 8, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  footer: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 4 },
   credits: { alignItems: 'center' },
-});
+}));

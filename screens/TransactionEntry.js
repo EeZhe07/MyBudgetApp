@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Keyboard, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Keyboard, ScrollView, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from './PocketText';
 import PocketSheet from './PocketSheet';
 import { localDay, paymentSources, transactionDay } from '../lib/budget-store';
 import { uncertainDuplicate } from '../lib/capture-memory';
-import { IdentityBadge, PocketIcon, TextAction, categoryLabel, money, pocket } from './budgetUi';
-import { accountAppearance, categoryAppearance, pastelSwatches } from '../lib/budget-icons';
+import { IdentityBadge, PocketIcon, TextAction, categoryLabel, money } from './budgetUi';
+import { accountAppearance, categoryAppearance } from '../lib/budget-icons';
+import { themedStyles, useTheme } from './theme';
 
 const types = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 const receivedMoneySources = [
@@ -26,6 +27,8 @@ const keys = [
 ];
 
 function Accounts({ label, assets, selected, onSelect, onAdd, emptyMessage }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <View style={styles.field}>
       <Text style={[styles.label, selected == null && styles.action]}>{selected == null ? 'Choose ' + label.toLowerCase() : label}</Text>
@@ -39,7 +42,7 @@ function Accounts({ label, assets, selected, onSelect, onAdd, emptyMessage }) {
             <TouchableOpacity key={asset.id} accessibilityRole="button" accessibilityState={{ selected: active }}
               style={[styles.account, active && styles.accountActive]} onPress={() => onSelect(asset.id)}>
               <IdentityBadge appearance={accountAppearance(asset)} size={26} />
-              {active && <PocketIcon name="check" size={15} color={pocket.action} />}
+              {active && <PocketIcon name="check" size={15} color={colors.action} />}
               <Text style={[styles.accountText, active && styles.action]}>{asset.name}</Text>
             </TouchableOpacity>
           );
@@ -56,6 +59,8 @@ export default function TransactionEntry({
   receivedMoneySource, onReceivedMoneySource, sentMoneyUse, onSentMoneyUse, pairedTransfer, matchIssue,
   schedule, onScheduleChange, onAddAccount, onAddDestinationAccount, onSave, onClose,
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { width, fontScale } = useWindowDimensions();
   const [detailsOpen, setDetailsOpen] = useState(Boolean(draft && (!date || !time)));
 
@@ -91,11 +96,11 @@ export default function TransactionEntry({
             <Text style={styles.amount} accessibilityLabel={`Amount, ${amount || '0.00'} ringgit`}>RM {amount || '0.00'}</Text>
           </View>
           {!!amount && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear amount" style={styles.clear} onPress={() => setAmount('')}>
-            <PocketIcon name="close" size={16} color={pocket.action} />
+            <PocketIcon name="close" size={16} color={colors.action} />
           </TouchableOpacity>}
         </View>
         <TextInput accessibilityLabel={noteLabel} style={[styles.input, styles.note]} value={note}
-          onChangeText={setNote} placeholder={noteLabel} placeholderTextColor={pocket.muted} returnKeyType="done" />
+          onChangeText={setNote} placeholder={noteLabel} placeholderTextColor={colors.muted} returnKeyType="done" />
       </View>
       {!keyboardOpen && (
         <View style={styles.keypad}>
@@ -190,7 +195,7 @@ export default function TransactionEntry({
         {!schedule && type === 'expense' && (
           <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: split }}
             onPress={() => onSplit(!split)} style={[styles.detailsButton, split && styles.accountActive]}>
-            <PocketIcon name="receipt" size={18} color={pocket.action} />
+            <PocketIcon name="receipt" size={18} color={colors.action} />
             <Text style={[styles.dateText, styles.amountContent]}>Split / Reimbursable</Text>
             <Text style={styles.link}>{split ? 'On' : 'Off'}</Text>
           </TouchableOpacity>
@@ -201,12 +206,12 @@ export default function TransactionEntry({
         {onLinkExpense && type === 'income' && !schedule && (!incomingReceipt || repayment) && (
           <TouchableOpacity accessibilityRole="button" onPress={onLinkExpense}
             style={[styles.detailsButton, linkedExpense && styles.accountActive]}>
-            <PocketIcon name="receipt" size={18} color={pocket.action} />
+            <PocketIcon name="receipt" size={18} color={colors.action} />
             <View style={styles.amountContent}>
               <Text style={styles.dateText}>{repayment ? 'Choose reimbursable expense' : 'Link repayment'}</Text>
               {linkedExpense && <Text style={styles.detailsPreview}>{linkedExpense}</Text>}
             </View>
-            <PocketIcon name="chevron" size={16} color={pocket.action} />
+            <PocketIcon name="chevron" size={16} color={colors.action} />
           </TouchableOpacity>
         )}
         {schedule && (
@@ -229,25 +234,25 @@ export default function TransactionEntry({
 
         <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }}
           style={styles.detailsButton} onPress={() => { if (detailsOpen) Keyboard.dismiss(); setDetailsOpen(!detailsOpen); }}>
-          <PocketIcon name="receipt" size={18} color={pocket.action} />
+          <PocketIcon name="receipt" size={18} color={colors.action} />
           <View style={styles.amountContent}>
             <Text style={styles.dateText}>{schedule ? 'Next due date and time' : 'Date and time'}</Text>
             <Text style={styles.detailsPreview} numberOfLines={1}>{[dayLabel, time].filter(Boolean).join(' · ')}</Text>
           </View>
-          <View style={detailsOpen && styles.openChevron}><PocketIcon name="down" size={17} color={pocket.muted} /></View>
+          <View style={detailsOpen && styles.openChevron}><PocketIcon name="down" size={17} color={colors.muted} /></View>
         </TouchableOpacity>
         {detailsOpen && (
             <View style={styles.dateTime}>
               <View style={styles.dateField}>
                 <Text style={styles.label}>Date</Text>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Choose date, ${date}`} style={styles.date} onPress={onDate}>
-                  <PocketIcon name="calendar" size={17} color={pocket.action} /><Text style={styles.dateText}>{date}</Text>
+                  <PocketIcon name="calendar" size={17} color={colors.action} /><Text style={styles.dateText}>{date}</Text>
                 </TouchableOpacity>
               </View>
               <View style={styles.timeField}>
                 <Text style={styles.label}>Time</Text>
                 <TextInput accessibilityLabel="Time in hours and minutes" style={styles.input} value={time} onChangeText={onTime}
-                  placeholder="HH:MM" placeholderTextColor={pocket.muted} returnKeyType="done" />
+                  placeholder="HH:MM" placeholderTextColor={colors.muted} returnKeyType="done" />
               </View>
             </View>
         )}
@@ -256,7 +261,7 @@ export default function TransactionEntry({
             <View style={styles.fieldHeader}>
                 <Text style={[styles.label, draft && categoryId == null && styles.action]}>{draft && categoryId == null ? 'Choose a category' : 'Category'}</Text>
               <TouchableOpacity accessibilityRole="button" style={styles.newCategory} onPress={onNewCategory}>
-                <PocketIcon name="plus" size={15} color={pocket.action} />
+                <PocketIcon name="plus" size={15} color={colors.action} />
                 <Text style={styles.link}>New category</Text>
               </TouchableOpacity>
             </View>
@@ -266,7 +271,7 @@ export default function TransactionEntry({
                 const appearance = categoryAppearance(item);
                 return (
                   <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityState={{ selected: active }}
-                    style={[styles.category, { backgroundColor: pastelSwatches[appearance.colorKey].ink + '14' },
+                    style={[styles.category, { backgroundColor: colors.swatches[appearance.colorKey].ink + '14' },
                       (fontScale > 1.2 || width < 360) && styles.largeCategory, active && styles.categoryActive]} onPress={() => onCategory(item)}>
                     <IdentityBadge appearance={appearance} size={32} />
                     <Text style={[styles.categoryText, active && styles.action]}>{categoryLabel(item)}</Text>
@@ -285,6 +290,7 @@ export default function TransactionEntry({
 const scheduleLabels = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly', record: 'Record it for me', wait: 'Wait for the payment' };
 
 function ScheduleOptions({ label, value, options, onSelect }) {
+  const styles = useStyles();
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -319,6 +325,8 @@ const noSuggestion = () => ({ account: null, category: null, categoryName: null 
 
 export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestion, duplicateOf = () => null, onSame,
   onMatch, onReview, onDecline, onAccept, onSentMoneyUse, onClose }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const pending = new Set(drafts.map(draft => draft.id));
   return (
     <PocketSheet title="Payment inbox" onClose={onClose}>
@@ -348,7 +356,7 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
           return (
           <View key={draft.id} style={styles.draft}>
             <View style={styles.draftHeader}>
-              <PocketIcon name="receipt" color={pocket.action} />
+              <PocketIcon name="receipt" color={colors.action} />
               <View style={styles.amountContent}>
                 <Text style={styles.draftTitle}>{draft.merchant || ({ expense: 'Payment', income: 'Funds received' }[draft.type] ?? 'Transfer')}</Text>
                 <Text style={styles.muted}>{paymentSources[draft.source]}</Text>
@@ -394,7 +402,7 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
                 </TouchableOpacity>
               </>}
               <TouchableOpacity accessibilityRole="button" disabled={disabled} style={[styles.saveAnother, styles.draftButton, styles.draftEdit]} onPress={() => onReview(draft)}>
-                <PocketIcon name="edit" size={16} color={pocket.action} /><Text style={styles.link}>Edit</Text>
+                <PocketIcon name="edit" size={16} color={colors.action} /><Text style={styles.link}>Edit</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -405,63 +413,63 @@ export function PaymentInbox({ drafts, matches = [], busy, suggest = noSuggestio
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   scroll: { flex: 1 },
   fields: { paddingTop: 6, paddingBottom: 12, gap: 11 },
   entryValues: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  amountCard: { flexGrow: 2, flexBasis: 155, minHeight: 48, backgroundColor: pocket.peach, paddingLeft: 10, paddingVertical: 3, borderRadius: 10, flexDirection: 'row', alignItems: 'center' },
+  amountCard: { flexGrow: 2, flexBasis: 155, minHeight: 48, backgroundColor: colors.peach, paddingLeft: 10, paddingVertical: 3, borderRadius: 10, flexDirection: 'row', alignItems: 'center' },
   note: { flexGrow: 1, flexBasis: 105, minHeight: 48 },
   amountContent: { flex: 1 },
-  amount: { color: pocket.ink, fontSize: 27, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  amount: { color: colors.ink, fontSize: 27, fontWeight: '600', fontVariant: ['tabular-nums'] },
   clear: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' },
-  label: { color: pocket.muted, fontSize: 14, fontWeight: '500' },
-  link: { color: pocket.action, fontSize: 13, fontWeight: '800', textAlign: 'center' },
-  action: { color: pocket.action },
-  muted: { color: pocket.muted },
-  types: { flexDirection: 'row', padding: 3, borderRadius: 13, backgroundColor: '#F0E7DF', gap: 4 },
+  label: { color: colors.muted, fontSize: 14, fontWeight: '500' },
+  link: { color: colors.action, fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  action: { color: colors.action },
+  muted: { color: colors.muted },
+  types: { flexDirection: 'row', padding: 3, borderRadius: 13, backgroundColor: colors.segment, gap: 4 },
   type: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderRadius: 10 },
-  typeActive: { backgroundColor: pocket.white },
-  typeText: { textAlign: 'center', color: pocket.muted, fontSize: 13, fontWeight: '800' },
+  typeActive: { backgroundColor: colors.raised },
+  typeText: { textAlign: 'center', color: colors.muted, fontSize: 13, fontWeight: '800' },
   field: { gap: 5 },
   fieldHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 42, gap: 8 },
   newCategory: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
   accountList: { gap: 7 },
-  account: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: pocket.white, borderWidth: 1, borderColor: pocket.line, borderRadius: 13, paddingHorizontal: 10 },
-  accountActive: { borderColor: pocket.action, backgroundColor: pocket.blush },
-  accountText: { color: pocket.ink, fontWeight: '700', fontSize: 14 },
+  account: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 13, paddingHorizontal: 10 },
+  accountActive: { borderColor: colors.action, backgroundColor: colors.blush },
+  accountText: { color: colors.ink, fontWeight: '700', fontSize: 14 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  choice: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white },
+  choice: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
   categories: { flexDirection: 'row', flexWrap: 'wrap' },
   category: { width: '31.8%', marginRight: '1.5%', marginBottom: 6, minHeight: 60, paddingHorizontal: 5, paddingVertical: 6, alignItems: 'center', justifyContent: 'center', gap: 3, borderRadius: 12, borderColor: 'transparent', borderWidth: 1 },
   largeCategory: { width: '48.5%', minHeight: 68, paddingHorizontal: 4 },
-  categoryActive: { borderColor: pocket.action, backgroundColor: pocket.blush },
-  categoryText: { textAlign: 'center', color: pocket.ink, fontSize: 12, fontWeight: '700' },
-  input: { minHeight: 45, paddingVertical: 8, paddingHorizontal: 11, color: pocket.ink, backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 12, fontSize: 15 },
+  categoryActive: { borderColor: colors.action, backgroundColor: colors.blush },
+  categoryText: { textAlign: 'center', color: colors.ink, fontSize: 12, fontWeight: '700' },
+  input: { minHeight: 45, paddingVertical: 8, paddingHorizontal: 11, color: colors.ink, backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 12, fontSize: 15 },
   dateTime: { flexDirection: 'row', gap: 8 },
   dateField: { flex: 1, gap: 5 },
   timeField: { flex: 0.65, gap: 5 },
-  date: { minHeight: 45, paddingHorizontal: 10, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dateText: { flexShrink: 1, color: pocket.ink, fontSize: 14, fontWeight: '700' },
-  detailsButton: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: pocket.line, backgroundColor: pocket.white },
-  detailsPreview: { color: pocket.muted, fontSize: 12, marginTop: 2 },
+  date: { minHeight: 45, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dateText: { flexShrink: 1, color: colors.ink, fontSize: 14, fontWeight: '700' },
+  detailsButton: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  detailsPreview: { color: colors.muted, fontSize: 12, marginTop: 2 },
   openChevron: { transform: [{ rotate: '180deg' }] },
-  footer: { borderTopWidth: 1, borderTopColor: pocket.line, paddingTop: 6, gap: 6 },
+  footer: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 6, gap: 6 },
   keypad: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 4 },
-  key: { width: '24%', minHeight: 48, backgroundColor: pocket.white, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  keyAccent: { backgroundColor: pocket.blush },
-  keyText: { color: pocket.ink, fontSize: 21, fontWeight: '700' },
+  key: { width: '24%', minHeight: 48, backgroundColor: colors.surface, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  keyAccent: { backgroundColor: colors.blush },
+  keyText: { color: colors.ink, fontSize: 21, fontWeight: '700' },
   saveRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   saveAnother: { minHeight: 48, paddingHorizontal: 8, flex: 0.8, justifyContent: 'center', alignItems: 'center', borderRadius: 13 },
-  save: { minHeight: 48, flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 8, backgroundColor: pocket.action },
-  saveDisabled: { backgroundColor: '#EDE1D7' },
-  saveText: { color: pocket.white, fontWeight: '800', fontSize: 15, textAlign: 'center' },
-  draft: { backgroundColor: pocket.white, borderWidth: 1, borderColor: pocket.line, borderRadius: 15, padding: 12, gap: 8 },
+  save: { minHeight: 48, flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 8, backgroundColor: colors.action },
+  saveDisabled: { backgroundColor: colors.disabled },
+  saveText: { color: colors.onFill, fontWeight: '800', fontSize: 15, textAlign: 'center' },
+  draft: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 15, padding: 12, gap: 8 },
   draftHeader: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  draftTitle: { color: pocket.ink, fontSize: 15, fontWeight: '800', flexShrink: 1 },
-  draftAmount: { color: pocket.ink, fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'], maxWidth: '45%', textAlign: 'right' },
-  draftRoute: { color: pocket.action, backgroundColor: pocket.blush, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13 },
-  draftWarn: { color: pocket.danger, backgroundColor: pocket.peach, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13, fontWeight: '600' },
+  draftTitle: { color: colors.ink, fontSize: 15, fontWeight: '800', flexShrink: 1 },
+  draftAmount: { color: colors.ink, fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'], maxWidth: '45%', textAlign: 'right' },
+  draftRoute: { color: colors.action, backgroundColor: colors.blush, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13 },
+  draftWarn: { color: colors.danger, backgroundColor: colors.peach, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13, fontWeight: '600' },
   draftActions: { flexWrap: 'wrap' },
   draftButton: { flexBasis: 'auto', flexGrow: 1, flexShrink: 0 },
-  draftEdit: { flexDirection: 'row', gap: 4, borderWidth: 1, borderColor: pocket.line, borderRadius: 8 },
-});
+  draftEdit: { flexDirection: 'row', gap: 4, borderWidth: 1, borderColor: colors.line, borderRadius: 8 },
+}));

@@ -1,5 +1,4 @@
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View, TouchableOpacity, ScrollView, Platform, Modal, KeyboardAvoidingView, Alert, Image, Linking, BackHandler, AppState, Keyboard, StatusBar as NativeStatusBar } from 'react-native';
+import { View, TouchableOpacity, ScrollView, Platform, Modal, KeyboardAvoidingView, Alert, Image, Linking, BackHandler, AppState, Keyboard, StatusBar as NativeStatusBar } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { requireOptionalNativeModule } from 'expo';
@@ -27,7 +26,8 @@ import { cardPayment, cardsDue, lastPaidFrom, tracksPayment } from './lib/budget
 import { notifyBudget, onNotificationRoute, requestReminderPermission, scheduleMonthlyReview, syncBudgetReminders } from './lib/budget-reminders';
 import { budgetAlertMessage, checkBudgetAlerts } from './lib/budget-alerts';
 import { DEFAULT_CATEGORIES, accountAppearance, accountIconKeys, categoryAppearance, goalAppearance, goalColors,
-  goalIconKeys, pastelSwatches, suggestAccountAppearance } from './lib/budget-icons';
+  goalIconKeys, suggestAccountAppearance } from './lib/budget-icons';
+import { inBothThemes } from './lib/theme-colors';
 import { iconCatalog } from './assets/lucide-icons';
 import { exportBudgetBackup, restoreBudgetBackup, saveGoalPicture } from './lib/budget-backup';
 import BudgetSettings from './screens/BudgetSettings';
@@ -45,29 +45,23 @@ import { CardPaymentPanel, CardPaymentSheet } from './screens/CardPayment';
 import { currentLedger, dailyAllowances, periodBounds, periodTotals } from './lib/budget-insights';
 import BudgetHome, { BudgetNavigation, SavingsGoals } from './screens/BudgetHome';
 import TransactionEntry, { PaymentInbox } from './screens/TransactionEntry';
-import { IdentityIcon, PocketIcon, TextAction, categoryLabel, dateLabel, groupTransactions, isTngAccount, money,
-  pocket, pocketLayout, useReducedMotion } from './screens/budgetUi';
+import { IdentityIcon, PocketIcon, TextAction, categoryLabel, dateLabel, groupTransactions, isTngAccount, money, usePocketLayout,
+  useReducedMotion } from './screens/budgetUi';
 import { BudgetLimit, DatePicker, FilterPicker, MonthPicker, NewCategory } from './screens/BudgetPickers';
+import { ThemeProvider, themedStyles, useTheme } from './screens/theme';
 
 const tngCapture = Platform.OS === 'android' ? requireOptionalNativeModule('TngCapture') : null;
 const ILMU_KEY_NAME = 'ilmu-api-key';
 const canCopyTransaction = entry => !['adjustment', 'goal_deposit'].includes(entry.subType);
 
-const theme = {
-  colors: {
-    background: pocket.paper, surface: pocket.white, surfaceHighlight: pocket.blush,
-    primary: pocket.action, secondary: pocket.muted, success: pocket.green, danger: pocket.danger,
-    text: pocket.ink, textSecondary: pocket.muted, border: pocket.line,
-  },
-};
-
 const CustomAlert = ({ visible, title, message, buttons, onClose, reduced }) => {
+  const { colors } = useTheme();
   return (
     <Modal transparent={true} visible={visible} animationType={reduced ? 'none' : 'fade'} onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' }}>
-        <View style={{ width: '80%', backgroundColor: theme.colors.surface, borderRadius: 20, padding: 24, borderWidth: 1, borderColor: theme.colors.border }}>
-          <Text style={{ fontSize: 20, fontWeight: 'bold', color: theme.colors.text, marginBottom: 10, textAlign: 'center' }}>{title}</Text>
-          {message ? <Text style={{ fontSize: 16, color: pocket.muted, marginBottom: 16, lineHeight: 22 }}>{message}</Text> : null}
+      <View style={{ flex: 1, backgroundColor: colors.alertOverlay, justifyContent: 'center', alignItems: 'center' }}>
+        <View style={{ width: '80%', backgroundColor: colors.surface, borderRadius: 20, padding: 24, borderWidth: 1, borderColor: colors.line }}>
+          <Text style={{ fontSize: 20, fontWeight: 'bold', color: colors.ink, marginBottom: 10, textAlign: 'center' }}>{title}</Text>
+          {message ? <Text style={{ fontSize: 16, color: colors.muted, marginBottom: 16, lineHeight: 22 }}>{message}</Text> : null}
 
           <View style={{ gap: 8 }}>
             {buttons.map((btn, index) => (
@@ -76,12 +70,12 @@ const CustomAlert = ({ visible, title, message, buttons, onClose, reduced }) => 
                 accessibilityRole="button"
                 style={{
                   minHeight: 48,
-                  backgroundColor: btn.style === 'destructive' ? 'rgba(239, 68, 68, 0.2)' : (btn.style === 'cancel' ? theme.colors.surfaceHighlight : theme.colors.primary),
+                  backgroundColor: btn.style === 'destructive' ? colors.dangerSoft : (btn.style === 'cancel' ? colors.blush : colors.action),
                   paddingVertical: 12,
                   borderRadius: 8,
                   alignItems: 'center',
                   borderWidth: btn.style === 'cancel' ? 1 : 0,
-                  borderColor: theme.colors.border
+                  borderColor: colors.line
                 }}
                 onPress={() => {
                   onClose();
@@ -89,7 +83,7 @@ const CustomAlert = ({ visible, title, message, buttons, onClose, reduced }) => 
                 }}
               >
                 <Text style={{
-                  color: btn.style === 'destructive' ? theme.colors.danger : (btn.style === 'cancel' ? theme.colors.textSecondary : '#FFF'),
+                  color: btn.style === 'destructive' ? colors.danger : (btn.style === 'cancel' ? colors.muted : colors.onAlert),
                   fontWeight: 'bold', fontSize: 16
                 }}>
                   {btn.text}
@@ -106,12 +100,17 @@ const CustomAlert = ({ visible, title, message, buttons, onClose, reduced }) => 
 export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <BudgetApp />
+      <ThemeProvider>
+        <BudgetApp />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
 
 function BudgetApp() {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const androidTopInset = Platform.OS === 'android' ? Math.max(insets.top, NativeStatusBar.currentHeight ?? 0) : undefined;
   const reduced = useReducedMotion();
@@ -206,7 +205,7 @@ function BudgetApp() {
   const [goalDateVisible, setGoalDateVisible] = useState(false);
   const goalFormScroll = useRef(null);
   const revealGoalCover = useRef(false);
-  const goalSwatch = pastelSwatches[newGoalAppearance.colorKey];
+  const goalSwatch = colors.swatches[newGoalAppearance.colorKey];
   const [editingGoalId, setEditingGoalId] = useState(null); // ID of goal being edited
 
   const [activeGoalId, setActiveGoalId] = useState(null);
@@ -1106,11 +1105,11 @@ function BudgetApp() {
         const totals = widgetTotals({ transactions, monthlyBudgets });
         await requestWidgetUpdate({
           widgetName: 'InfoWidget',
-          renderWidget: () => <InfoWidget {...totals} />,
+          renderWidget: () => inBothThemes(colors => <InfoWidget {...totals} colors={colors} />),
         });
         await requestWidgetUpdate({
           widgetName: 'ActionWidget',
-          renderWidget: () => <ActionWidget />,
+          renderWidget: () => inBothThemes(colors => <ActionWidget colors={colors} />),
         });
       } catch {
         // Launcher or widget may be unavailable.
@@ -1871,8 +1870,8 @@ function BudgetApp() {
 
   if (storageStatus !== 'ready') {
     return (
-      <View style={{ flex: 1, padding: 24, justifyContent: 'center', backgroundColor: pocket.paper }}>
-        <Text style={{ color: pocket.ink, fontSize: 18 }}>
+      <View style={{ flex: 1, padding: 24, justifyContent: 'center', backgroundColor: colors.paper }}>
+        <Text style={{ color: colors.ink, fontSize: 18 }}>
           {storageStatus === 'loading' ? 'Opening your budget…' : storageStatus}
         </Text>
         {storageStatus !== 'loading' && (
@@ -1893,7 +1892,6 @@ function BudgetApp() {
     <View style={styles.container}>
       <SafeAreaView style={{ flex: 1, paddingTop: androidTopInset }}
         edges={Platform.OS === 'android' ? ['left', 'right'] : ['top', 'left', 'right']}>
-        <StatusBar style="dark" />
         {importPageVisible ? (
           <ImportTransactions assets={assets} categories={categories} transactions={transactions}
             defaultAccountId={defaultAccount?.id} initialFile={importPendingFile?.file} initialMessage={importPendingFile?.message}
@@ -2072,7 +2070,7 @@ function BudgetApp() {
                     newAccountType === 'liability' ? 'Amount owed (RM, optional)' : 'Opening balance (RM, optional)'}</Text>
                   <TextInput accessibilityLabel={adjustingAsset ? 'New recorded balance' : newAccountType === 'liability' ? 'Amount owed' : 'Opening balance'}
                     style={[styles.input, pocketLayout.figures]}
-                    placeholder="0.00" placeholderTextColor={pocket.muted} keyboardType="numeric"
+                    placeholder="0.00" placeholderTextColor={colors.muted} keyboardType="numeric"
                     value={newAssetBalance} onChangeText={setNewAssetBalance} returnKeyType="done" />
                   {adjustingAsset && newAccountType === 'liability' && (
                     <Text style={styles.inputLabel}>Use a negative balance for money owed.</Text>
@@ -2111,9 +2109,9 @@ function BudgetApp() {
                   goalFormScroll.current?.scrollToEnd({ animated: !reduced });
                 }}>
                 <Text style={styles.inputLabel}>Goal name</Text>
-                <TextInput accessibilityLabel="Goal name" style={styles.input} placeholder="e.g. New laptop" placeholderTextColor={pocket.muted} value={newGoalTitle} onChangeText={setNewGoalTitle} />
+                <TextInput accessibilityLabel="Goal name" style={styles.input} placeholder="e.g. New laptop" placeholderTextColor={colors.muted} value={newGoalTitle} onChangeText={setNewGoalTitle} />
                 <Text style={styles.inputLabel}>Target amount (RM)</Text>
-                <TextInput accessibilityLabel="Target amount" style={[styles.input, pocketLayout.figures]} placeholder="0.00" placeholderTextColor={pocket.muted} keyboardType="numeric" value={newGoalTarget} onChangeText={setNewGoalTarget} />
+                <TextInput accessibilityLabel="Target amount" style={[styles.input, pocketLayout.figures]} placeholder="0.00" placeholderTextColor={colors.muted} keyboardType="numeric" value={newGoalTarget} onChangeText={setNewGoalTarget} />
 
                 <Text style={styles.inputLabel}>Target date (optional)</Text>
                 <View style={styles.goalDateRow}>
@@ -2131,7 +2129,7 @@ function BudgetApp() {
                   <>
                     <Text style={styles.inputLabel}>Starting balance (RM, optional)</Text>
                     <TextInput accessibilityLabel="Starting balance" style={[styles.input, pocketLayout.figures]}
-                      placeholder="0.00" placeholderTextColor={pocket.muted} keyboardType="decimal-pad"
+                      placeholder="0.00" placeholderTextColor={colors.muted} keyboardType="decimal-pad"
                       value={newGoalStartingBalance} onChangeText={setNewGoalStartingBalance} />
                   </>
                 )}
@@ -2156,7 +2154,7 @@ function BudgetApp() {
                     <TouchableOpacity key={name} accessibilityRole="button" accessibilityLabel={name}
                       accessibilityState={{ selected: newGoalAppearance.colorKey === colorKey }}
                       onPress={() => setNewGoalAppearance(previous => ({ ...previous, colorKey }))}
-                      style={[styles.swatch, { backgroundColor: pastelSwatches[colorKey].fill },
+                      style={[styles.swatch, { backgroundColor: colors.swatches[colorKey].fill },
                         newGoalAppearance.colorKey === colorKey && styles.goalChoiceSelected]}>
                       <Text style={styles.swatchLabel}>{name}</Text>
                     </TouchableOpacity>
@@ -2293,45 +2291,44 @@ function BudgetApp() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   route: { flex: 1 },
   hiddenRoute: { display: 'none' },
-  container: { flex: 1, backgroundColor: theme.colors.background },
+  container: { flex: 1, backgroundColor: colors.paper },
 
-  linkText: { color: theme.colors.primary, fontSize: 14 },
-  inputLabel: { color: theme.colors.textSecondary, fontSize: 14, marginBottom: 4, marginTop: 5 },
-  input: { backgroundColor: theme.colors.background, color: theme.colors.text, borderRadius: 12, padding: 16, fontSize: 18, borderWidth: 1, borderColor: theme.colors.border },
+  linkText: { color: colors.action, fontSize: 14 },
+  inputLabel: { color: colors.muted, fontSize: 14, marginBottom: 4, marginTop: 5 },
+  input: { backgroundColor: colors.field, color: colors.ink, borderRadius: 12, padding: 16, fontSize: 18, borderWidth: 1, borderColor: colors.line },
   scrollingForm: { flexGrow: 0, flexShrink: 1 },
-  accountTypes: { flexDirection: 'row', gap: 4, padding: 4, marginBottom: 6, borderRadius: 14, backgroundColor: '#F0E7DF' },
+  accountTypes: { flexDirection: 'row', gap: 4, padding: 4, marginBottom: 6, borderRadius: 14, backgroundColor: colors.segment },
   accountType: { flex: 1, minHeight: 44, paddingHorizontal: 5, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
-  accountTypeSelected: { backgroundColor: pocket.white },
-  accountTypeLabel: { color: pocket.muted, fontWeight: '700', fontSize: 14 },
-  accountTypeLabelSelected: { color: pocket.action },
+  accountTypeSelected: { backgroundColor: colors.raised },
+  accountTypeLabel: { color: colors.muted, fontWeight: '700', fontSize: 14 },
+  accountTypeLabelSelected: { color: colors.action },
 
-  modalContainerCenter: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#2F29266E' },
+  modalContainerCenter: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.overlay },
   form: { paddingBottom: 8 },
   goalChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   goalIconGrid: { justifyContent: 'space-between' },
   goalDateRow: { flexDirection: 'row', alignItems: 'center', columnGap: 12 },
   goalIconTile: { width: '22%', minWidth: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 2,
     borderColor: 'transparent', borderRadius: 12 },
-  goalChoiceSelected: { borderColor: pocket.action },
-  goalHelper: { color: pocket.muted, fontSize: 13, marginBottom: 6 },
+  goalChoiceSelected: { borderColor: colors.action },
+  goalHelper: { color: colors.muted, fontSize: 13, marginBottom: 6 },
   goalCoverRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   goalCover: { width: 80, aspectRatio: 1, borderRadius: 10 },
   goalCoverActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, flexShrink: 1 },
   clearGoalOption: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center',
-    borderRadius: 10, backgroundColor: pocket.paper },
+    borderRadius: 10, backgroundColor: colors.field },
   swatch: { minWidth: 48, minHeight: 48, paddingHorizontal: 8, justifyContent: 'center', borderWidth: 2,
     borderColor: 'transparent', borderRadius: 8 },
-  swatchLabel: { color: pocket.ink, fontSize: 14 },
-  modalContentCenter: { width: '92%', maxWidth: 420, maxHeight: '92%', backgroundColor: theme.colors.surface, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: pocket.line },
-  modalTitle: { color: theme.colors.text, fontSize: 23, fontWeight: 'bold', marginBottom: 8 },
+  swatchLabel: { color: colors.ink, fontSize: 14 },
+  modalContentCenter: { width: '92%', maxWidth: 420, maxHeight: '92%', backgroundColor: colors.surface, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: colors.line },
+  modalTitle: { color: colors.ink, fontSize: 23, fontWeight: 'bold', marginBottom: 8 },
   modalButtons: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
   modalButton: { flex: 1, minHeight: 48, paddingVertical: 12, borderRadius: 8, alignItems: 'center' },
-  cancelButton: { backgroundColor: theme.colors.surfaceHighlight, marginRight: 10 },
-  saveButton: { backgroundColor: theme.colors.primary, marginLeft: 10 },
-  cancelButtonText: { color: theme.colors.text, fontWeight: '600', fontSize: 16 },
-  saveButtonText: { color: pocket.white, fontWeight: 'bold', fontSize: 16 },
-
-});
+  cancelButton: { backgroundColor: colors.blush, marginRight: 10 },
+  saveButton: { backgroundColor: colors.action, marginLeft: 10 },
+  cancelButtonText: { color: colors.ink, fontWeight: '600', fontSize: 16 },
+  saveButtonText: { color: colors.onFill, fontWeight: 'bold', fontSize: 16 },
+}));

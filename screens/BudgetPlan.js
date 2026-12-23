@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from 'react-native';
 import { cents, localDay } from '../lib/budget-store';
 import { periodTotals } from '../lib/budget-insights';
 import MonthCalendar from './MonthCalendar';
 import { Text } from './PocketText';
-import { CategoryBadge, EmptyState, LedgerGroup, MoneyText, PageHeader, PocketIcon, SectionHeader, TextAction,
-  categoryLabel, groupTransactions, money, pocket, pocketLayout } from './budgetUi';
+import { CategoryBadge, EmptyState, LedgerGroup, MoneyText, PageHeader, PocketIcon, SectionHeader, TextAction, categoryLabel,
+  groupTransactions, money, usePocketLayout } from './budgetUi';
+import { themedStyles, useTheme } from './theme';
 
 export default function BudgetPlan({ limits, month, budget, allowance, transactions, categories, reimbursements, onMonth, onEdit,
   onBack, onCategory, onOpen, recordActions }) {
+  const { colors } = useTheme();
+  const pocketLayout = usePocketLayout();
+  const styles = useStyles();
   const [day, setDay] = useState(null);
   const today = localDay(new Date());
   const monthKey = localDay(month).slice(0, 7);
@@ -67,7 +71,7 @@ export default function BudgetPlan({ limits, month, budget, allowance, transacti
                 <View style={styles.miniTrack}><View style={[styles.spentFill, { width: Math.max(0, Math.min(1, spent / limit)) * 100 + '%' }, left < 0 && styles.overFill]} /></View>
                 <Text style={styles.caption}>{money(spent)} spent of {money(limit)}</Text>
               </View>
-              <PocketIcon name="chevron" size={14} color={pocket.muted} />
+              <PocketIcon name="chevron" size={14} color={colors.muted} />
             </TouchableOpacity>;
           })}
           <View style={styles.unassigned}>
@@ -102,7 +106,7 @@ export default function BudgetPlan({ limits, month, budget, allowance, transacti
             <CategoryBadge category={category ?? { id }} size={34} />
             <Text style={styles.name}>{categoryLabel(category, id)}</Text>
             <MoneyText value={value} style={styles.categoryAmount} />
-            <PocketIcon name="chevron" size={15} color={pocket.muted} />
+            <PocketIcon name="chevron" size={15} color={colors.muted} />
           </TouchableOpacity>
         );
       })}
@@ -110,26 +114,26 @@ export default function BudgetPlan({ limits, month, budget, allowance, transacti
   );
 }
 
-const styles = StyleSheet.create({
-  summary: { padding: 14, borderRadius: 22, backgroundColor: '#E8F1F1', gap: 8 },
-  allocations: { backgroundColor: pocket.white, padding: 12, borderRadius: 16, gap: 8 },
-  sectionTitle: { color: pocket.ink, fontSize: 18, fontWeight: '800' },
+const useStyles = themedStyles(colors => ({
+  summary: { padding: 14, borderRadius: 22, backgroundColor: colors.planCover, gap: 8 },
+  allocations: { backgroundColor: colors.coverInset, padding: 12, borderRadius: 16, gap: 8 },
+  sectionTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
   chartRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 3 },
   rowDetails: { flex: 1, gap: 5 },
-  rowName: { color: pocket.ink, fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  rowName: { color: colors.ink, fontSize: 15, fontWeight: '700', flexShrink: 1 },
   budgetRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
-  unassigned: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 5, backgroundColor: '#EFF4F4', borderRadius: 10, padding: 12 },
-  otherSpent: { width: '100%', color: pocket.muted, fontSize: 13 },
-  track: { height: 8, overflow: 'hidden', borderRadius: 5, backgroundColor: '#CADADA' },
-  miniTrack: { height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: '#E5EEEE' },
-  spentFill: { height: '100%', backgroundColor: pocket.action },
-  overFill: { backgroundColor: pocket.danger },
-  balance: { fontWeight: '700', color: pocket.action },
+  unassigned: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 5, backgroundColor: colors.planPanel, borderRadius: 10, padding: 12 },
+  otherSpent: { width: '100%', color: colors.muted, fontSize: 13 },
+  track: { height: 8, overflow: 'hidden', borderRadius: 5, backgroundColor: colors.planTrack },
+  miniTrack: { height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: colors.planMiniTrack },
+  spentFill: { height: '100%', backgroundColor: colors.action },
+  overFill: { backgroundColor: colors.danger },
+  balance: { fontWeight: '700', color: colors.action },
   panel: { paddingHorizontal: 12, paddingVertical: 8 },
-  caption: { color: pocket.muted, fontSize: 13 },
+  caption: { color: colors.muted, fontSize: 13 },
   amount: { fontSize: 34 },
-  expense: { color: pocket.danger },
+  expense: { color: colors.danger },
   category: { flexDirection: 'row', minHeight: 56, padding: 10, gap: 8, alignItems: 'center' },
-  name: { flex: 1, color: pocket.ink, fontWeight: '700' },
+  name: { flex: 1, color: colors.ink, fontWeight: '700' },
   categoryAmount: { fontSize: 15, flexShrink: 1 },
-});
+}));

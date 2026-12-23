@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from './PocketText';
-import { PocketIcon, TextAction, pocket, money } from './budgetUi';
+import { PocketIcon, TextAction, money } from './budgetUi';
 import { dateFormats, flagDuplicates, parseDate, reviewAccount, reviewEntries, reviewTotals, sampleHasAmbiguousDates } from '../lib/import-transactions';
+import { themedStyles, useTheme } from './theme';
 
 const typeLabels = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const typeKeys = ['expense', 'income', 'transfer'];
@@ -16,6 +17,8 @@ export default function ImportReview({
   visible, title, sourceLabel, rows: initialRows, dateFormat, ambiguous, assets, categories, defaultAccountId,
   onImport, onClose, onRowsChanged, fromChat, transactions,
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [rows, setRows] = useState(() => initialRows ?? []);
   const [editingKey, setEditingKey] = useState(null);
   const [format, setFormat] = useState(dateFormat ?? null);
@@ -124,11 +127,11 @@ export default function ImportReview({
                 <Text style={styles.summaryLabel}>selected</Text>
               </View>
               <View style={styles.summaryItem}>
-                <Text style={[styles.summaryValue, { color: pocket.income }]}>+{money(totals.moneyIn / 100)}</Text>
+                <Text style={[styles.summaryValue, { color: colors.income }]}>+{money(totals.moneyIn / 100)}</Text>
                 <Text style={styles.summaryLabel}>money in</Text>
               </View>
               <View style={styles.summaryItem}>
-                <Text style={[styles.summaryValue, { color: pocket.expense }]}>−{money(totals.moneyOut / 100)}</Text>
+                <Text style={[styles.summaryValue, { color: colors.expense }]}>−{money(totals.moneyOut / 100)}</Text>
                 <Text style={styles.summaryLabel}>money out</Text>
               </View>
             </View>
@@ -168,7 +171,7 @@ export default function ImportReview({
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" disabled={busy || !totals.count} style={[styles.footerButton, styles.importButton]}
               onPress={importBatch}>
-              {busy ? <ActivityIndicator size="small" color={pocket.white} /> :
+              {busy ? <ActivityIndicator size="small" color={colors.onFill} /> :
                 <Text style={styles.importText}>Import {saveableEntries.length} transaction{saveableEntries.length === 1 ? '' : 's'}</Text>}
             </TouchableOpacity>
           </View>
@@ -186,6 +189,8 @@ function applyFormat(rows, format) {
 }
 
 function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, busy, onToggle, onEdit, onDone, onPatch }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [amountText, setAmountText] = useState(row.amountSen != null ? (row.amountSen / 100).toFixed(2) : '');
   const [amountEdited, setAmountEdited] = useState(false);
   const [titleText, setTitleText] = useState(row.title);
@@ -207,53 +212,53 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
     <View style={[styles.card, !row.included && styles.excluded, flagged && styles.flaggedCard]}>
       <View style={styles.rowLine}>
         <Switch accessibilityLabel={'Include ' + (row.title || 'transaction')} value={row.included} disabled={busy || locked} onValueChange={onToggle}
-          trackColor={{ false: '#D8CBBD', true: '#8FBAB1' }} thumbColor={row.included ? pocket.action : pocket.white} />
+          trackColor={{ false: colors.switchOff, true: colors.switchOn }} thumbColor={row.included ? colors.action : colors.switchThumb} />
         <TouchableOpacity accessibilityRole="button" style={styles.grow} disabled={busy || locked} onPress={onEdit}>
           <Text numberOfLines={1} style={styles.rowTitle}>{row.title || 'Untitled'}</Text>
           <Text numberOfLines={1} style={styles.rowMeta}>
             {typeLabels[row.type]} · {row.day ?? 'no date'} · {accountName}{row.toAccountId ? ' → ' + assets.find(a => a.id === row.toAccountId)?.name : ''}
           </Text>
         </TouchableOpacity>
-        <Text style={[styles.rowAmount, { color: row.type === 'income' ? pocket.income : row.type === 'expense' ? pocket.expense : pocket.transfer }]}>
+        <Text style={[styles.rowAmount, { color: row.type === 'income' ? colors.income : row.type === 'expense' ? colors.expense : colors.transfer }]}>
           {row.amountSen != null ? money(row.amountSen / 100) : '—'}
         </Text>
-        <PocketIcon name={editing ? 'down' : 'chevron'} size={15} color={pocket.muted} />
+        <PocketIcon name={editing ? 'down' : 'chevron'} size={15} color={colors.muted} />
       </View>
       {Boolean(row.duplicate) && (
         <View style={styles.flag}>
-          <PocketIcon name="dots" size={14} color={pocket.danger} />
+          <PocketIcon name="dots" size={14} color={colors.danger} />
           <Text style={styles.flagText}>Possible duplicate of an existing or repeated transaction. It is excluded by default. Turn on its switch to import it if this payment happened again.</Text>
         </View>
       )}
       {Boolean(row.reviewNote) && (
         <View style={styles.flag}>
-          <PocketIcon name="search" size={14} color={pocket.danger} />
+          <PocketIcon name="search" size={14} color={colors.danger} />
           <Text style={styles.flagText}>Check {row.reviewNote}</Text>
         </View>
       )}
       {hasForeignCurrency(row) && (
         <View style={styles.flag}>
-          <PocketIcon name="search" size={14} color={pocket.danger} />
+          <PocketIcon name="search" size={14} color={colors.danger} />
           <Text style={styles.flagText}>The source marks this amount as {row.currency || 'foreign currency'}{row.sourceCurrencyAmount != null ? ` (${row.sourceCurrencyAmount})` : ''}. {row.currencyConfirmed ? 'You entered the amount as converted RM.' : 'Enter the converted RM amount below to import.'}</Text>
         </View>
       )}
       {Boolean(row.directionNeedsReview && !row.directionConfirmed) && (
-        <View style={styles.flag}><PocketIcon name="search" size={14} color={pocket.danger} />
+        <View style={styles.flag}><PocketIcon name="search" size={14} color={colors.danger} />
           <Text style={styles.flagText}>Confirm whether this transaction is money in or money out by choosing its type below.</Text></View>
       )}
       {unmatched && (
-        <View style={styles.flag}><PocketIcon name="search" size={14} color={pocket.danger} />
+        <View style={styles.flag}><PocketIcon name="search" size={14} color={colors.danger} />
           <Text style={styles.flagText}>Could not uniquely match “{row.account}” to an account. This row will use {assets.find(a => a.id === batchAccountId)?.name ?? 'the batch default'}.</Text></View>
       )}
       {Boolean(!row.day) && (
         <View style={styles.flag}>
-          <PocketIcon name="calendar" size={14} color={pocket.danger} />
+          <PocketIcon name="calendar" size={14} color={colors.danger} />
           <Text style={styles.flagText}>{row.formatCandidates ? 'The date is ambiguous (day-first or month-first). Choose the date format above.' : 'The date could not be read. Edit the row to set it.'}</Text>
         </View>
       )}
       {Boolean(row.amountSen == null) && (
         <View style={styles.flag}>
-          <PocketIcon name="receipt" size={14} color={pocket.danger} />
+          <PocketIcon name="receipt" size={14} color={colors.danger} />
           <Text style={styles.flagText}>The amount could not be read. Edit the row to set it.</Text>
         </View>
       )}
@@ -267,7 +272,7 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
             keyboardType="decimal-pad" editable={!busy} />
           <Text style={styles.editLabel}>Date (YYYY-MM-DD)</Text>
           <TextInput accessibilityLabel="Transaction date" style={styles.input} value={dateText} onChangeText={setDateText}
-            placeholder="2026-04-03" editable={!busy} />
+            placeholder="2026-04-03" placeholderTextColor={colors.systemHint} editable={!busy} />
           <Text style={styles.editLabel}>Type</Text>
           <View style={styles.chips}>
             {typeKeys.map(type => (
@@ -355,56 +360,56 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#2F292655', paddingHorizontal: 10 },
-  sheet: { backgroundColor: pocket.paper, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 10, paddingTop: 4,
-    maxHeight: '92%', borderWidth: 1, borderColor: pocket.line, gap: 8 },
+const useStyles = themedStyles(colors => ({
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.chatOverlay, paddingHorizontal: 10 },
+  sheet: { backgroundColor: colors.sheet, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 10, paddingTop: 4,
+    maxHeight: '92%', borderWidth: 1, borderColor: colors.line, gap: 8 },
   list: { flexGrow: 0, flexShrink: 1 },
-  handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: pocket.line, alignSelf: 'center', marginTop: 8 },
+  handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: colors.line, alignSelf: 'center', marginTop: 8 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1 },
-  title: { color: pocket.ink, fontSize: 19, fontWeight: '700' },
-  source: { color: pocket.muted, fontSize: 13 },
+  title: { color: colors.ink, fontSize: 19, fontWeight: '700' },
+  source: { color: colors.muted, fontSize: 13 },
   body: { paddingVertical: 10, gap: 10 },
-  summary: { flexDirection: 'row', backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1,
+  summary: { flexDirection: 'row', backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1,
     borderRadius: 16, padding: 13, gap: 8 },
   summaryItem: { flex: 1, alignItems: 'center', gap: 2 },
-  summaryValue: { color: pocket.ink, fontSize: 17, fontWeight: '800' },
-  summaryLabel: { color: pocket.muted, fontSize: 12 },
-  card: { backgroundColor: pocket.white, borderColor: pocket.line, borderWidth: 1, borderRadius: 16, padding: 13, gap: 7 },
-  cardTitle: { color: pocket.ink, fontWeight: '700', fontSize: 15 },
-  bodyText: { color: pocket.muted, fontSize: 13, lineHeight: 18 },
-  formatRow: { minHeight: 44, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line },
-  formatLabel: { color: pocket.action, fontSize: 14, fontWeight: '600' },
+  summaryValue: { color: colors.ink, fontSize: 17, fontWeight: '800' },
+  summaryLabel: { color: colors.muted, fontSize: 12 },
+  card: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 16, padding: 13, gap: 7 },
+  cardTitle: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  bodyText: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  formatRow: { minHeight: 44, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  formatLabel: { color: colors.action, fontSize: 14, fontWeight: '600' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  chip: { borderWidth: 1, borderColor: pocket.line, borderRadius: 15, paddingHorizontal: 11, paddingVertical: 8,
-    backgroundColor: pocket.paper, minHeight: 40, justifyContent: 'center' },
-  chipSelected: { borderColor: pocket.action, backgroundColor: pocket.mint },
-  chipText: { color: pocket.action, fontSize: 13, fontWeight: '600' },
-  chipTextSelected: { color: pocket.action, fontWeight: '800' },
+  chip: { borderWidth: 1, borderColor: colors.line, borderRadius: 15, paddingHorizontal: 11, paddingVertical: 8,
+    backgroundColor: colors.well, minHeight: 40, justifyContent: 'center' },
+  chipSelected: { borderColor: colors.action, backgroundColor: colors.mint },
+  chipText: { color: colors.action, fontSize: 13, fontWeight: '600' },
+  chipTextSelected: { color: colors.action, fontWeight: '800' },
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowTitle: { color: pocket.ink, fontWeight: '700', fontSize: 15 },
-  rowMeta: { color: pocket.muted, fontSize: 13 },
+  rowTitle: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  rowMeta: { color: colors.muted, fontSize: 13 },
   rowAmount: { fontWeight: '800', fontSize: 15 },
   excluded: { opacity: 0.55 },
-  flaggedCard: { borderColor: '#E4B7A0' },
+  flaggedCard: { borderColor: colors.flaggedLine },
   flag: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  flagText: { color: pocket.danger, fontSize: 12, flex: 1, lineHeight: 16 },
-  editForm: { gap: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pocket.line, paddingTop: 10 },
-  editLabel: { color: pocket.muted, fontSize: 12, fontWeight: '700' },
-  input: { color: pocket.ink, backgroundColor: pocket.paper, borderColor: pocket.line, borderWidth: 1,
+  flagText: { color: colors.danger, fontSize: 12, flex: 1, lineHeight: 16 },
+  editForm: { gap: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 10 },
+  editLabel: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+  input: { color: colors.ink, backgroundColor: colors.well, borderColor: colors.line, borderWidth: 1,
     borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   editActions: { flexDirection: 'row', justifyContent: 'space-between' },
-  hint: { color: pocket.muted, fontSize: 12, lineHeight: 16 },
-  error: { color: pocket.danger, paddingVertical: 6 },
+  hint: { color: colors.muted, fontSize: 12, lineHeight: 16 },
+  error: { color: colors.danger, paddingVertical: 6 },
   footer: { flexDirection: 'row', gap: 8, paddingVertical: 6 },
   footerButton: { flex: 1, minHeight: 50, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  cancelButton: { backgroundColor: pocket.blush },
-  importButton: { backgroundColor: pocket.action },
-  cancelText: { color: pocket.ink, fontWeight: '700', fontSize: 15 },
-  importText: { color: pocket.white, fontWeight: '800', fontSize: 15 },
-});
+  cancelButton: { backgroundColor: colors.blush },
+  importButton: { backgroundColor: colors.action },
+  cancelText: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  importText: { color: colors.onFill, fontWeight: '800', fontSize: 15 },
+}));
 
 // Referenced by the summary card to keep money formatting consistent.
 export const importSummary = reviewTotals;
