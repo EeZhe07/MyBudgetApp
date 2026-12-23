@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- To find new ShopeePay screenshots, only after the switch in Settings is turned on. -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+  <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
   <application>
     <service
       android:name="expo.modules.tngcapture.TngNotificationListener"
@@ -12,5 +16,23 @@
       android:name="expo.modules.tngcapture.AiJobService"
       android:exported="false"
       android:permission="android.permission.BIND_JOB_SERVICE" />
+    <service
+      android:name="expo.modules.tngcapture.ScreenshotJobService"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+    <activity
+      android:name="expo.modules.tngcapture.ReceiptShareActivity"
+      android:exported="true"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+      android:excludeFromRecents="true"
+      android:label="ShopeePay receipt"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="image/*" />
+      </intent-filter>
+    </activity>
   </application>
 </manifest>

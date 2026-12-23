@@ -1,4 +1,4 @@
-import { View, TouchableOpacity, ScrollView, Platform, Modal, KeyboardAvoidingView, Alert, Image, Linking, BackHandler, AppState, Keyboard, StatusBar as NativeStatusBar } from 'react-native';
+import { View, TouchableOpacity, ScrollView, Platform, Modal, KeyboardAvoidingView, Alert, Image, Linking, BackHandler, AppState, Keyboard, PermissionsAndroid, StatusBar as NativeStatusBar } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { requireOptionalNativeModule } from 'expo';
@@ -732,6 +732,8 @@ function BudgetApp() {
             await tngCapture.acknowledge(queue.map(draft => draft.id));
           }
         };
+        // Screenshots Android has not reported yet. A picture that cannot be read must not hold up alerts.
+        await tngCapture.scanScreenshots?.().catch(() => {});
         await importQueue();
         const pending = await budgetStore.pendingDrafts();
         setDrafts(pending);
@@ -868,6 +870,29 @@ function BudgetApp() {
       await refreshCapture();
     } catch {
       setCaptureError(true);
+    }
+  };
+
+  // Reading ShopeePay screenshots needs access to all photos: a new screenshot is never among
+  // pictures chosen one by one, which Android 14 and later also offer.
+  const toggleScreenshots = async enabled => {
+    if (enabled) {
+      const { READ_MEDIA_IMAGES, READ_MEDIA_VISUAL_USER_SELECTED, READ_EXTERNAL_STORAGE } = PermissionsAndroid.PERMISSIONS;
+      const wanted = Platform.Version >= 34 ? [READ_MEDIA_IMAGES, READ_MEDIA_VISUAL_USER_SELECTED]
+        : [Platform.Version >= 33 ? READ_MEDIA_IMAGES : READ_EXTERNAL_STORAGE];
+      const answers = await PermissionsAndroid.requestMultiple(wanted).catch(() => ({}));
+      if (answers[wanted[0]] !== PermissionsAndroid.RESULTS.GRANTED) {
+        showAlert('Access to all photos is needed',
+          'In App info, open Permissions → Photos and videos and allow all of them. You can also share a ShopeePay screenshot to MyBudgetApp without this access.',
+          [{ text: 'Not now', style: 'cancel' }, { text: 'Open App info', onPress: () => tngCapture.openAppInfo().catch(() => {}) }]);
+        return;
+      }
+    }
+    await captureAction(() => tngCapture.setScreenshotsEnabled(enabled));
+    // Without notifications, drafts from screenshots would arrive with no alert to tap.
+    if (enabled && await requestReminderPermission().catch(() => false)) {
+      await scheduleMonthlyReview().catch(() => {});
+      await refreshCapture();
     }
   };
 
@@ -1831,6 +1856,7 @@ function BudgetApp() {
       onSettings={() => captureAction(() => tngCapture.openSettings())}
       onReplay={__DEV__ && captureStatus?.canReplay ? () => captureAction(() => tngCapture.replaySamples()) : undefined}
       onRefresh={refreshCapture}
+      onScreenshots={tngCapture?.setScreenshotsEnabled ? toggleScreenshots : undefined}
       onReconnect={tngCapture?.reconnect ? () => { lastReconnect.current = 0; return captureAction(() => tngCapture.reconnect()); } : undefined}
       onBatterySettings={tngCapture?.openBatterySettings ? () => captureAction(() => tngCapture.openBatterySettings()) : undefined}
       onAppInfo={tngCapture?.openAppInfo ? () => captureAction(() => tngCapture.openAppInfo()) : undefined}

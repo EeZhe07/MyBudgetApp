@@ -17,6 +17,7 @@ internal object CaptureNotifier {
   private const val GROUP = "captured-payments"
   private const val ID = 7101
   private const val SUMMARY_ID = 7100
+  private const val UNCLEAR_ID = 7102
 
   private val sourceNames = mapOf(
     "tng" to "TNG eWallet", "bsn" to "BSN", "hlb" to "Hong Leong",
@@ -38,18 +39,22 @@ internal object CaptureNotifier {
     return manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
   }
 
+  private fun createChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    manager(context).createNotificationChannel(NotificationChannel(CHANNEL, "Captured payments",
+      NotificationManager.IMPORTANCE_DEFAULT).apply {
+      description = "One alert for each payment the app captures, so you can review it."
+      lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+    })
+  }
+
   // Returns whether the notification was posted.
   fun post(context: Context, id: String, source: String, type: String, amountSen: Long, merchant: String?): Boolean {
     try {
       val manager = manager(context)
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !enabled(context)) return false
-      manager.createNotificationChannel(NotificationChannel(CHANNEL, "Captured payments",
-        NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "One alert for each payment the app captures, so you can review it."
-        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-      })
-      val amount = "RM%d.%02d".format(amountSen / 100, amountSen % 100)
-      val title = if (merchant.isNullOrBlank()) amount else "$amount · ${merchant.take(60)}"
+      createChannel(context)
+      val title = describe(amountSen, merchant)
       val text = "${sourceNames[source] ?: "Payment app"} ${kinds[type] ?: "payment"} — tap to review"
       val hidden = builder(context).setContentTitle("New payment to review").build()
       val notification = builder(context)
@@ -113,14 +118,36 @@ internal object CaptureNotifier {
       .build())
   }
 
-  private fun openInbox(context: Context, id: String?): PendingIntent {
-    val path = if (id == null) "capture" else "capture/$id"
+  fun describe(amountSen: Long, merchant: String?): String {
+    val amount = "RM%d.%02d".format(amountSen / 100, amountSen % 100)
+    return if (merchant.isNullOrBlank()) amount else "$amount · ${merchant.take(60)}"
+  }
+
+  // A screenshot of a payment whose amount could not be told: tapping opens an empty record to fill in.
+  fun postUnclear(context: Context) {
+    try {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !enabled(context)) return
+      createChannel(context)
+      manager(context).notify(UNCLEAR_ID, builder(context).setGroup(null)
+        .setContentTitle("Could not read that ShopeePay screenshot")
+        .setContentText("Tap to add the payment yourself")
+        .setContentIntent(openApp(context, "add"))
+        .build())
+    } catch (error: Exception) {
+      Log.w("TngCapture", "Could not post unread-screenshot notification", error)
+    }
+  }
+
+  private fun openInbox(context: Context, id: String?) = openApp(context, if (id == null) "capture" else "capture/$id")
+
+  fun appIntent(context: Context, path: String): Intent {
     val intent = listOf("mybudgetapp-test", "mybudgetapp").map { scheme ->
       Intent(Intent.ACTION_VIEW, Uri.parse("$scheme://$path")).setPackage(context.packageName)
     }.firstOrNull { context.packageManager.queryIntentActivities(it, 0).isNotEmpty() }
       ?: requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    return PendingIntent.getActivity(context, path.hashCode(), intent,
-      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
   }
+
+  private fun openApp(context: Context, path: String) = PendingIntent.getActivity(context, path.hashCode(),
+    appIntent(context, path), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }

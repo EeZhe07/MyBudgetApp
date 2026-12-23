@@ -47,7 +47,8 @@ class TngCaptureModule : Module() {
         "aiError" to CaptureQueue.aiError(context),
         "backgroundAi" to AiKeyStore.has(context),
         "notificationsEnabled" to CaptureNotifier.enabled(context),
-        "sources" to CaptureQueue.statuses(context)
+        "sources" to CaptureQueue.statuses(context),
+        "screenshots" to CaptureQueue.screenshotStatus(context)
       )
     }
     // Forces Android to bind the listener again when access is granted but no alerts arrive.
@@ -94,6 +95,15 @@ class TngCaptureModule : Module() {
     }
     AsyncFunction("setEnabled") { source: String, enabled: Boolean ->
       CaptureQueue.setEnabled(context, source, enabled)
+    }
+    AsyncFunction("setScreenshotsEnabled") { enabled: Boolean ->
+      CaptureQueue.setScreenshotsEnabled(context, enabled)
+      ScreenshotCapture.schedule(context)
+    }
+    // Reads screenshots Android has not reported yet, and waits for the next one.
+    AsyncFunction("scanScreenshots") {
+      ScreenshotCapture.schedule(context)
+      ScreenshotCapture.scan(context)
     }
     AsyncFunction("openSettings") {
       context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)

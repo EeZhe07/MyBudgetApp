@@ -39,6 +39,17 @@ Capture runs on your device and works without an ILMU key. Supported apps includ
 
 Alerts with other wording can go to ILMU when **AI for unfamiliar alerts** is on. Only filtered transaction words and RM amounts are sent, and an answer only counts if its amount appears in the alert. In Direct mode this happens as soon as the alert arrives, even with the app closed: Android keeps its own copy of your key, encrypted with Android Keystore and left out of backups, and retries when the phone is back online. With the USB helper, queued alerts are sent the next time you open the app.
 
+### ShopeePay payments, from a screenshot
+
+ShopeePay may not send an Android notification after you pay a shop's QR. Screenshot the page it shows after paying instead:
+
+1. Turn on **Settings → ShopeePay screenshots** and choose **Allow all** when Android asks about photos. With limited access, Android hides new screenshots from the app. Allow notifications too, so you get an alert to tap.
+2. Pay as usual and screenshot the page with the amount. A draft arrives in **Payment inbox** with the shop, the time and what you paid. If you used Coins, that is the **You Paid** amount, not the price.
+
+This needs a phone that puts the app's name in the screenshot's file name, such as `Screenshot_…_com.shopeepay.my.jpg`. The app passes over every other picture by name, without opening it. On other phones, or without photo access, share the screenshot and choose **ShopeePay receipt**.
+
+Pictures are read on the phone by Google's ML Kit, which works offline. The app never uploads them; ML Kit itself may send Google [usage and performance data](https://developers.google.com/ml-kit/android-data-disclosure). If the amount is unclear, the app says so instead of guessing.
+
 ## What else fits in the ledger?
 
 | If you want to… | Open… |
@@ -96,7 +107,7 @@ flowchart LR
 | --- | --- |
 | `App.js`, `screens/` | React Native screens for the ledger, entry keypad, insights, assets and settings. |
 | `lib/budget-store.js`, `lib/budget-db.js` | Balance, transfer and budget rules on top of an on-device SQLite database, including migration from older AsyncStorage records. |
-| `modules/tng-capture/` | A native Expo module in Kotlin. An Android `NotificationListenerService` matches supported payment alerts and queues them as drafts until you accept, edit or decline them. In Direct mode, `AiBackground` sends alerts it cannot read to ILMU with the same instructions and checks as `lib/ai-core.js`. |
+| `modules/tng-capture/` | A native Expo module in Kotlin. An Android `NotificationListenerService` matches supported payment alerts and queues them as drafts until you accept, edit or decline them. In Direct mode, `AiBackground` sends alerts it cannot read to ILMU with the same instructions and checks as `lib/ai-core.js`. `ScreenshotCapture` finds or receives ShopeePay screenshots, and `ReceiptParser` reads the payment from their text. |
 | `lib/import-transactions.js` | Reads bank-statement spreadsheets and AI-extracted receipt or statement images into reviewable drafts, flagging duplicates. |
 | `lib/ai-core.js`, `lib/ilmu-client.js`, `backend/server.mjs` | The AI helper in Direct or USB helper mode. Requests are validated before they reach ILMU, and Direct mode has a daily request cap. |
 | `widgets/` | Android home-screen widgets for the budget overview and quick entry. |
@@ -204,6 +215,7 @@ After building the native module, run its parser checks in PowerShell.
 $classes = (Resolve-Path 'modules/tng-capture/android/build/tmp/kotlin-classes/release').Path
 $stdlib = (Get-ChildItem '.expo/android-test/gradle-cache/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.1.20' -Recurse -Filter 'kotlin-stdlib-2.1.20.jar' | Select-Object -First 1).FullName
 java --class-path "$classes;$stdlib" test/TngParserCheck.java
+java --class-path "$classes;$stdlib" test/ReceiptParserCheck.java
 ```
 
 The fixture script writes fictional JSON backups to `.expo/redesign-review/fixtures`. Restore them on **MyBudgetApp**. Use the synthetic replay for payment drafts, which are cleared when a backup replaces the ledger.

@@ -13,6 +13,11 @@ android {
   }
 }
 
+dependencies {
+  // Reads text in pictures on the phone. This is the version with the reader built in, so it works offline.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}
+
 expoModule {
   canBePublished false
 }

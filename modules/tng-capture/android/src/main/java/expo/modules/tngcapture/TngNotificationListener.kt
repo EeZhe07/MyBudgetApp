@@ -20,6 +20,12 @@ class TngNotificationListener : NotificationListenerService() {
   override fun onListenerConnected() {
     super.onListenerConnected()
     connected = true
+    // Android binds the listener after a restart or an update, which also ends the wait for screenshots.
+    try {
+      ScreenshotCapture.schedule(this)
+    } catch (_: Exception) {
+      // Opening the app asks again; alerts must keep arriving meanwhile.
+    }
     activeNotifications?.forEach { onNotificationPosted(it) }
   }
 
