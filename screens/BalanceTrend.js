@@ -100,6 +100,6 @@ const useStyles = themedStyles(colors => ({
   axis: { minHeight: height, justifyContent: 'space-between', alignItems: 'flex-end' },
   caption: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   detail: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6,
-    backgroundColor: colors.paper, paddingVertical: 7, paddingHorizontal: 9, borderRadius: 9 },
+    backgroundColor: colors.well, paddingVertical: 7, paddingHorizontal: 9, borderRadius: 9 },
   amount: { fontSize: 14, color: colors.action, textAlign: 'right' },
 }));

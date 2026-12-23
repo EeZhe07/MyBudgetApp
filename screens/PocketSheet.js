@@ -49,7 +49,7 @@ export default function PocketSheet({ title, onClose, children, footer, compact 
 
 const useStyles = themedStyles(colors => ({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
-  sheet: { backgroundColor: colors.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 16 },
+  sheet: { backgroundColor: colors.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 16 },
   full: { height: '96%' },
   compact: { maxHeight: '94%', flexShrink: 1 },
   handle: { width: 34, height: 4, borderRadius: 3, alignSelf: 'center', marginTop: 8, backgroundColor: colors.line },

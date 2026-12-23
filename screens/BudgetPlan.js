@@ -116,7 +116,7 @@ export default function BudgetPlan({ limits, month, budget, allowance, transacti
 
 const useStyles = themedStyles(colors => ({
   summary: { padding: 14, borderRadius: 22, backgroundColor: colors.planCover, gap: 8 },
-  allocations: { backgroundColor: colors.surface, padding: 12, borderRadius: 16, gap: 8 },
+  allocations: { backgroundColor: colors.coverInset, padding: 12, borderRadius: 16, gap: 8 },
   sectionTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
   chartRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 3 },
   rowDetails: { flex: 1, gap: 5 },

@@ -333,7 +333,7 @@ export const usePocketLayout = themedStyles(colors => ({
   screen: { flex: 1, backgroundColor: colors.paper },
   content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, gap: 16 },
   navClearance: { paddingBottom: 92 },
-  card: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 20 },
+  card: { backgroundColor: colors.surface, borderColor: colors.cardLine, borderWidth: 1, borderRadius: 20 },
   amount: { color: colors.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
   figures: { fontVariant: ['tabular-nums'] },
 }));
@@ -393,7 +393,7 @@ const useStyles = themedStyles(colors => ({
   meta: { color: colors.muted, fontSize: 14 },
   rowMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   metaPart: { flexShrink: 1 },
-  walletBadge: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 4, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: colors.paper },
+  walletBadge: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 4, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: colors.well },
   walletDot: { width: 6, height: 6, borderRadius: 3 },
   walletName: { color: colors.muted, fontSize: 12, flexShrink: 1 },
   rowAmount: { maxWidth: '45%', fontSize: 16, textAlign: 'right' },

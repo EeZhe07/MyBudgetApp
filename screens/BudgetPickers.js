@@ -218,7 +218,7 @@ const useStyles = themedStyles(colors => ({
   filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 4, borderRadius: 12, backgroundColor: colors.surface },
   activeFilter: { backgroundColor: colors.blush },
   overlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'center', alignItems: 'center', padding: 16 },
-  dialog: { width: '100%', maxWidth: 385, maxHeight: '100%', padding: 16, borderRadius: 12, backgroundColor: colors.paper, gap: 8 },
+  dialog: { width: '100%', maxWidth: 385, maxHeight: '100%', padding: 16, borderRadius: 12, backgroundColor: colors.sheet, gap: 8 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { flex: 1, color: colors.ink, fontSize: 22, fontWeight: '800' },
   close: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: colors.surface },

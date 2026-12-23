@@ -115,7 +115,7 @@ const useStyles = themedStyles(colors => ({
   controls: { gap: 7 },
   segments: { flexDirection: 'row', padding: 4, gap: 4, backgroundColor: colors.periodSegment, borderRadius: 15 },
   segment: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 11, paddingHorizontal: 5 },
-  activeSegment: { backgroundColor: colors.surface },
+  activeSegment: { backgroundColor: colors.raised },
   segmentText: { color: colors.muted, fontWeight: '700', fontSize: 13, textAlign: 'center' },
   activeText: { color: colors.action },
   period: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5, borderRadius: 14 },
@@ -126,7 +126,7 @@ const useStyles = themedStyles(colors => ({
   summary: { gap: 10, backgroundColor: colors.lavender, borderRadius: 20, borderBottomRightRadius: 7, padding: 16, overflow: 'hidden' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   average: { alignSelf: 'flex-start', color: colors.action, fontSize: 12, fontWeight: '600',
-    backgroundColor: colors.surface, borderRadius: 12, overflow: 'hidden', paddingVertical: 5, paddingHorizontal: 9 },
+    backgroundColor: colors.coverInset, borderRadius: 12, overflow: 'hidden', paddingVertical: 5, paddingHorizontal: 9 },
   metric: { fontSize: 15, marginTop: 3 },
   caption: { color: colors.muted, fontSize: 12, fontWeight: '600' },
 }));

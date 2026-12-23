@@ -108,7 +108,7 @@ export default function BudgetHome({
                     <PocketIcon name="chevron" size={15} color={colors.action} />
                   </View>
                 </View>
-                <View style={styles.track} accessibilityRole="progressbar" accessibilityLabel="Monthly budget used"
+                <View style={[styles.track, styles.coverTrack]} accessibilityRole="progressbar" accessibilityLabel="Monthly budget used"
                   accessibilityValue={{ min: 0, max: 100, now: Math.round(progress), text: usedLabel }}>
                   <View style={[styles.fill, { width: progress + '%' }, over && styles.overFill]} />
                 </View>
@@ -210,7 +210,7 @@ export function SavingsGoals({ goals, onBack, onGoal, onNewGoal, onPinGoal }) {
 const useStyles = themedStyles(colors => ({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
   dateline: { color: colors.muted, fontSize: 12, fontWeight: '600', marginBottom: 2 },
-  goalShortcut: { backgroundColor: colors.mint, borderRadius: 24, paddingHorizontal: 12 },
+  goalShortcut: { backgroundColor: colors.feature, borderRadius: 24, paddingHorizontal: 12 },
   coverTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 8 },
   cup: { width: 111, height: 97, marginTop: 1, marginBottom: -5, transform: [{ rotate: '4deg' }] },
   smallCup: { width: 78, height: 76 },
@@ -222,21 +222,22 @@ const useStyles = themedStyles(colors => ({
     shadowRadius: 7, shadowOffset: { width: 0, height: 2 },
   },
   monthMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 3 },
-  metric: { flexGrow: 1, flexBasis: 120, backgroundColor: colors.paper, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
+  metric: { flexGrow: 1, flexBasis: 120, backgroundColor: colors.coverWell, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
   metricLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   income: { color: colors.income },
-  budgetLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  budgetProgress: { gap: 8, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  budgetLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.coverLine },
+  budgetProgress: { gap: 8, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.coverLine },
   budgetStatus: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   link: { color: colors.action, fontWeight: '800', fontSize: 14 },
   addRecord: { position: 'absolute', right: 16, bottom: 8, maxWidth: '90%' },
   hero: { fontSize: 41, letterSpacing: -1.5 },
   over: { color: colors.danger },
   track: { height: 5, backgroundColor: colors.line, borderRadius: 4, overflow: 'hidden' },
+  coverTrack: { backgroundColor: colors.coverLine },
   fill: { height: '100%', backgroundColor: colors.action },
   overFill: { backgroundColor: colors.danger },
-  inbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, backgroundColor: colors.blush, borderRadius: 12 },
-  cardDue: { backgroundColor: colors.peach },
+  inbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, backgroundColor: colors.inboxRow, borderRadius: 12 },
+  cardDue: { backgroundColor: colors.dueRow },
   section: { gap: 8 },
   grow: { flex: 1 },
   rowTitle: { fontSize: 16, color: colors.ink, fontWeight: '600', flexShrink: 1 },

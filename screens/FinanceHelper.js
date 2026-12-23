@@ -468,7 +468,7 @@ export default function FinanceHelper(props) {
 
 const useStyles = themedStyles(colors => ({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.chatOverlay, paddingHorizontal: 10 },
-  sheet: { backgroundColor: colors.paper, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 8, gap: 8, flexShrink: 1,
+  sheet: { backgroundColor: colors.sheet, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 8, gap: 8, flexShrink: 1,
     borderWidth: 1, borderColor: colors.line },
   handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: colors.line, alignSelf: 'center', marginTop: 8 },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },

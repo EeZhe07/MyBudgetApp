@@ -362,7 +362,7 @@ function ReviewRow({ row, batchAccountId, assets, categories, editing, locked, b
 
 const useStyles = themedStyles(colors => ({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.chatOverlay, paddingHorizontal: 10 },
-  sheet: { backgroundColor: colors.paper, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 10, paddingTop: 4,
+  sheet: { backgroundColor: colors.sheet, borderRadius: 26, paddingHorizontal: 14, paddingBottom: 10, paddingTop: 4,
     maxHeight: '92%', borderWidth: 1, borderColor: colors.line, gap: 8 },
   list: { flexGrow: 0, flexShrink: 1 },
   handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: colors.line, alignSelf: 'center', marginTop: 8 },
@@ -384,7 +384,7 @@ const useStyles = themedStyles(colors => ({
   formatLabel: { color: colors.action, fontSize: 14, fontWeight: '600' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: 15, paddingHorizontal: 11, paddingVertical: 8,
-    backgroundColor: colors.paper, minHeight: 40, justifyContent: 'center' },
+    backgroundColor: colors.well, minHeight: 40, justifyContent: 'center' },
   chipSelected: { borderColor: colors.action, backgroundColor: colors.mint },
   chipText: { color: colors.action, fontSize: 13, fontWeight: '600' },
   chipTextSelected: { color: colors.action, fontWeight: '800' },
@@ -398,7 +398,7 @@ const useStyles = themedStyles(colors => ({
   flagText: { color: colors.danger, fontSize: 12, flex: 1, lineHeight: 16 },
   editForm: { gap: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 10 },
   editLabel: { color: colors.muted, fontSize: 12, fontWeight: '700' },
-  input: { color: colors.ink, backgroundColor: colors.paper, borderColor: colors.line, borderWidth: 1,
+  input: { color: colors.ink, backgroundColor: colors.well, borderColor: colors.line, borderWidth: 1,
     borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   editActions: { flexDirection: 'row', justifyContent: 'space-between' },
   hint: { color: colors.muted, fontSize: 12, lineHeight: 16 },

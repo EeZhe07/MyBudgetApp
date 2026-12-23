@@ -2286,11 +2286,11 @@ const useStyles = themedStyles(colors => ({
 
   linkText: { color: colors.action, fontSize: 14 },
   inputLabel: { color: colors.muted, fontSize: 14, marginBottom: 4, marginTop: 5 },
-  input: { backgroundColor: colors.paper, color: colors.ink, borderRadius: 12, padding: 16, fontSize: 18, borderWidth: 1, borderColor: colors.line },
+  input: { backgroundColor: colors.field, color: colors.ink, borderRadius: 12, padding: 16, fontSize: 18, borderWidth: 1, borderColor: colors.line },
   scrollingForm: { flexGrow: 0, flexShrink: 1 },
   accountTypes: { flexDirection: 'row', gap: 4, padding: 4, marginBottom: 6, borderRadius: 14, backgroundColor: colors.segment },
   accountType: { flex: 1, minHeight: 44, paddingHorizontal: 5, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
-  accountTypeSelected: { backgroundColor: colors.surface },
+  accountTypeSelected: { backgroundColor: colors.raised },
   accountTypeLabel: { color: colors.muted, fontWeight: '700', fontSize: 14 },
   accountTypeLabelSelected: { color: colors.action },
 
@@ -2307,7 +2307,7 @@ const useStyles = themedStyles(colors => ({
   goalCover: { width: 80, aspectRatio: 1, borderRadius: 10 },
   goalCoverActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, flexShrink: 1 },
   clearGoalOption: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center',
-    borderRadius: 10, backgroundColor: colors.paper },
+    borderRadius: 10, backgroundColor: colors.field },
   swatch: { minWidth: 48, minHeight: 48, paddingHorizontal: 8, justifyContent: 'center', borderWidth: 2,
     borderColor: 'transparent', borderRadius: 8 },
   swatchLabel: { color: colors.ink, fontSize: 14 },

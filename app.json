@@ -83,7 +83,7 @@
           "resizeMode": "contain",
           "backgroundColor": "#FBF7EF",
           "dark": {
-            "backgroundColor": "#1B1719"
+            "backgroundColor": "#000000"
           }
         }
       ]

@@ -317,7 +317,7 @@ const useStyles = themedStyles(colors => ({
   sectionBody: { color: colors.muted, fontSize: 13, lineHeight: 18 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: 15, paddingHorizontal: 11, paddingVertical: 8,
-    backgroundColor: colors.paper, minHeight: 40, justifyContent: 'center' },
+    backgroundColor: colors.well, minHeight: 40, justifyContent: 'center' },
   chipSelected: { borderColor: colors.action, backgroundColor: colors.mint },
   chipText: { color: colors.action, fontSize: 13, fontWeight: '600' },
   chipTextSelected: { fontWeight: '800' },

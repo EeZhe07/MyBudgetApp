@@ -64,7 +64,7 @@ export default function IconPicker({ appearance, suggestedIcons, onChange }) {
 
 const useStyles = themedStyles(colors => ({
   picker: { gap: 6 },
-  preview: { flexDirection: 'row', alignItems: 'center', padding: 9, gap: 9, borderRadius: 12, backgroundColor: colors.paper },
+  preview: { flexDirection: 'row', alignItems: 'center', padding: 9, gap: 9, borderRadius: 12, backgroundColor: colors.field },
   previewText: { flex: 1, gap: 2 },
   iconName: { fontSize: 15, fontWeight: '700', color: colors.ink },
   label: { fontSize: 14, color: colors.muted },

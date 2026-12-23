@@ -428,7 +428,7 @@ const useStyles = themedStyles(colors => ({
   muted: { color: colors.muted },
   types: { flexDirection: 'row', padding: 3, borderRadius: 13, backgroundColor: colors.segment, gap: 4 },
   type: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderRadius: 10 },
-  typeActive: { backgroundColor: colors.surface },
+  typeActive: { backgroundColor: colors.raised },
   typeText: { textAlign: 'center', color: colors.muted, fontSize: 13, fontWeight: '800' },
   field: { gap: 5 },
   fieldHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 42, gap: 8 },
