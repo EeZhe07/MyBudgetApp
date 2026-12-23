@@ -3,6 +3,7 @@
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <application>
     <service
       android:name="expo.modules.tngcapture.TngNotificationListener"
@@ -20,6 +21,14 @@
       android:name="expo.modules.tngcapture.ScreenshotJobService"
       android:exported="false"
       android:permission="android.permission.BIND_JOB_SERVICE" />
+    <receiver
+      android:name="expo.modules.tngcapture.ScreenshotRestartReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
     <activity
       android:name="expo.modules.tngcapture.ReceiptShareActivity"
       android:exported="true"

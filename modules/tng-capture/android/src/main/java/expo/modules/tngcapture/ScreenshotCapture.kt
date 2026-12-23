@@ -6,6 +6,7 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
@@ -53,7 +54,7 @@ internal object ScreenshotCapture {
   }
 
   // Android starts this job when a picture is added, even with the app closed. It runs once, so every
-  // run asks for the next one; Android also forgets it at restart, and the alert listener asks again.
+  // run asks for the next one. Android forgets it at a restart or an update: see ScreenshotRestartReceiver.
   fun schedule(context: Context) {
     val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
     if (!CaptureQueue.screenshotsEnabled(context) || access(context) != "all") {
@@ -169,6 +170,18 @@ class ScreenshotJobService : JobService() {
   }
 
   override fun onStopJob(params: JobParameters) = false
+}
+
+// Waits for screenshots again after the phone restarts or the app is updated, also without notification access.
+class ScreenshotRestartReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+    try {
+      ScreenshotCapture.schedule(context)
+    } catch (error: Exception) {
+      Log.w("TngCapture", "Could not wait for screenshots after a restart", error)
+    }
+  }
 }
 
 // "ShopeePay receipt" in Android's share sheet. Works on every phone and without access to photos.

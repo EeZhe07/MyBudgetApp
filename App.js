@@ -732,9 +732,14 @@ function BudgetApp() {
             await tngCapture.acknowledge(queue.map(draft => draft.id));
           }
         };
-        // Screenshots Android has not reported yet. A picture that cannot be read must not hold up alerts.
-        await tngCapture.scanScreenshots?.().catch(() => {});
         await importQueue();
+        if (tngCapture.scanScreenshots) {
+          // Then screenshots Android has not reported yet. Reading pictures can take a while, or fail,
+          // so the payments already here are shown first.
+          setDrafts(await budgetStore.pendingDrafts());
+          await tngCapture.scanScreenshots().catch(() => {});
+          await importQueue();
+        }
         const pending = await budgetStore.pendingDrafts();
         setDrafts(pending);
         // Nothing left to review: remove any captured-payment notification still showing.

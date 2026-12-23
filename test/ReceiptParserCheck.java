@@ -48,8 +48,10 @@ class ReceiptParserCheck {
         check(paid(paidWithCoins().change("RM77.50", "RM 1,077.50").read(), 107750, "KEDAI CONTOH J"), "Amount with thousands");
         check(unclear(paidWithCoins().change("RM77.50", "RM77.5").read()), "A cut-off amount is not guessed");
         check(unclear(paidWithCoins().change("Rewards", "Refunded").read()), "A refunded payment is not recorded by itself");
-        check(paidWithCoins().without("30 Jun 2026, 03:15PM").read().getPaidAt() == null, "No printed time");
-        check(paidWithCoins().change("30 Jun 2026, 03:15PM", "30 Feb 2026, 03:15PM").read().getPaidAt() == null, "Not a real date");
+        Receipt noTime = paidWithCoins().without("30 Jun 2026, 03:15PM").read();
+        check(noTime.getPaidAt() == null && paid(noTime, 7750, "KEDAI CONTOH J"), "No printed time still records the payment");
+        Receipt badTime = paidWithCoins().change("30 Jun 2026, 03:15PM", "30 Feb 2026, 03:15PM").read();
+        check(badTime.getPaidAt() == null && paid(badTime, 7750, "KEDAI CONTOH J"), "Not a real date still records the payment");
 
         Page longName = plain("KEDAI MAKANAN DAN MINUMAN").add("CONTOH SDN BHD", 158, 616, 420, 646);
         check(paid(longName.read(), 850, "KEDAI MAKANAN DAN MINUMAN CONTOH SDN BHD"), "A shop name on two lines");
