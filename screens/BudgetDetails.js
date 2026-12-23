@@ -73,7 +73,7 @@ export function Receipt({ entry, categories, backLabel, goalName, originalExpens
     ['To', entry.toAssetName],
     ['Savings goal', goalName],
     ['Category', categoryLabel(category, entry.categoryId)],
-    ['Source', entry.paymentDraftId || entry.source === 'tng' ? (paymentSources[entry.source] ?? paymentSources.tng) + ' notification'
+    ['Source', entry.paymentDraftId || entry.source === 'tng' ? 'Captured from ' + (paymentSources[entry.source] ?? paymentSources.tng)
       : entry.recurringRuleId != null ? 'Scheduled transaction' : entry.source],
   ].filter(([, value]) => Boolean(value));
 

@@ -188,6 +188,34 @@ function OwnNamesRow({ value, onSave }) {
   );
 }
 
+// ShopeePay shows no alert after paying a shop's QR, so its payments come from screenshots instead.
+function ScreenshotRow({ status, onToggle }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const blocked = status.enabled && status.access !== 'all';
+  return (
+    <View style={[styles.sourceRow, styles.divider, styles.screenshots]}>
+      <View style={styles.grow}>
+        <Text style={styles.rowTitle}>ShopeePay screenshots</Text>
+        <Text style={styles.body}>After paying a shop, screenshot the ShopeePay page that shows the amount. It becomes a draft in your inbox. Android asks for access to all photos, but the app opens only screenshots named after ShopeePay or Shopee, and reads them on this phone.</Text>
+        <Text style={styles.body}>No draft after a screenshot? Share the picture and choose ShopeePay receipt.</Text>
+        {status.enabled && !blocked && status.lastReadAt > 0 && <Text style={styles.body}>Last payment read {formatTime(status.lastReadAt)}</Text>}
+        {status.enabled && !blocked && status.unclearAt > 0 && (
+          <Text style={[styles.body, styles.warn]}>Could not read the amount on {formatTime(status.unclearAt)}. Add that payment yourself.</Text>
+        )}
+        {blocked && (
+          <>
+            <Text style={[styles.body, styles.warn]}>Screenshots are not being read. Allow access to all photos.</Text>
+            <TextAction label="Allow photos" onPress={() => onToggle(true)} />
+          </>
+        )}
+      </View>
+      <Switch accessibilityLabel="ShopeePay screenshot capture" value={status.enabled} onValueChange={onToggle}
+        trackColor={{ false: colors.switchOff, true: colors.switchOn }} thumbColor={status.enabled ? colors.action : colors.switchThumb} />
+    </View>
+  );
+}
+
 export function captureHealth(capture, enabledCount) {
   if (!capture?.granted) return { label: 'Android permission needed', warn: true };
   if (capture.connected === false) return { label: 'Access granted, but Android is not sending alerts', warn: true };
@@ -197,7 +225,7 @@ export function captureHealth(capture, enabledCount) {
 
 export default function BudgetSettings({
   capture, captureError, aiCaptureError, onAiToggle, drafts, onToggle, onSettings, onReplay, onRefresh,
-  onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
+  onScreenshots, onReconnect, onBatterySettings, onAppInfo, onAutostart, onNotifications, helper,
   onInbox, ownNames, onOwnNames, onBackup, onRestore, recoveryDate, onRecover, onExportCsv, onImport, onSchedules, scheduleNote, update,
 }) {
   const { colors, scheme } = useTheme();
@@ -206,6 +234,8 @@ export default function BudgetSettings({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sources = Object.entries(paymentSources);
   const enabledCount = sources.filter(([source]) => capture?.sources?.[source]?.enabled).length;
+  // Alerts, screenshots or both: each needs notifications and permission to run in the background.
+  const capturing = capture?.granted || capture?.screenshots?.enabled;
   const lastSeen = Math.max(0, ...sources.map(([source]) =>
     capture?.sources?.[source]?.enabled ? capture.sources[source].lastSeenAt ?? 0 : 0));
   const health = captureHealth(capture, enabledCount);
@@ -238,19 +268,19 @@ export default function BudgetSettings({
                   <Text style={styles.body}>If Android says the setting is restricted, open App info, tap ⋮ and choose Allow restricted settings, then try again.</Text>
                 )}
                 {!capture.granted && onAppInfo && <TextAction label="Open app info" onPress={onAppInfo} />}
-                {capture.granted && capture.needsAutostart && (
+                {capturing && capture.needsAutostart && (
                   <>
-                    <Text style={styles.body}>On Xiaomi, Redmi and POCO phones, turn on Autostart for MyBudgetApp. Without it, alerts stop reaching the app once it is closed.</Text>
+                    <Text style={styles.body}>On Xiaomi, Redmi and POCO phones, turn on Autostart for MyBudgetApp. Without it, payments may not be captured once the app is closed.</Text>
                     {onAutostart && <TextAction label="Autostart settings" onPress={onAutostart} />}
                   </>
                 )}
-                {capture.granted && capture.notificationsEnabled === false && onNotifications && (
+                {capturing && capture.notificationsEnabled === false && onNotifications && (
                   <>
                     <Text style={styles.body}>Turn on notifications to get a tap-to-review alert for each payment the app captures.</Text>
                     <TextAction label="Turn on notifications" onPress={onNotifications} />
                   </>
                 )}
-                {capture.granted && capture.batteryUnrestricted === false && (
+                {capturing && capture.batteryUnrestricted === false && (
                   <>
                     <Text style={styles.body}>Battery saving can stop capture while the app is closed. Set MyBudgetApp to Unrestricted.</Text>
                     <TextAction label="Battery settings" onPress={onBatterySettings} />
@@ -287,6 +317,7 @@ export default function BudgetSettings({
                     </View>
                   );
                 })}
+                {capture.screenshots && onScreenshots && <ScreenshotRow status={capture.screenshots} onToggle={onScreenshots} />}
                 {onOwnNames && <OwnNamesRow value={ownNames} onSave={onOwnNames} />}
                 {typeof capture.aiEnabled === 'boolean' && <View style={[styles.sourceRow, styles.divider]}>
                   <View style={styles.grow}>
@@ -368,6 +399,7 @@ const useStyles = themedStyles(colors => ({
   permissionText: { flex: 1, color: colors.action, fontWeight: '700', fontSize: 14 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', minHeight: 49, paddingLeft: 12, paddingVertical: 4, gap: 8 },
   ownNames: { paddingRight: 12, paddingVertical: 10 },
+  screenshots: { paddingVertical: 10 },
   error: { padding: 14, gap: 4 },
   warn: { color: colors.warn },
   helperCard: { paddingVertical: 14, gap: 6 },

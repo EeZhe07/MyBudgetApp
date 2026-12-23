@@ -94,7 +94,8 @@ internal object CaptureQueue {
     val notice = pending.optJSONObject(id) ?: return
     if (notice.optString("evidence") != evidence) return
     var announce = false
-    if (type in setOf("expense", "income", "transfer", "incoming_transfer") && amountSen in 1..999999999) {
+    if (type in setOf("expense", "income", "transfer", "incoming_transfer") && amountSen in 1..999999999 &&
+        !seenOtherWay(state, id, notice.getString("source"), type, amountSen.toLong(), notice.getLong("postedAt"), "alert")) {
       val drafts = state.optJSONObject("drafts") ?: JSONObject()
       if (!drafts.has(id)) {
         drafts.put(id, JSONObject().put("id", id).put("source", notice.getString("source"))
@@ -173,6 +174,10 @@ internal object CaptureQueue {
     val matched = !synthetic && (unmatched.optJSONObject(provider)?.let { it.optString("id") == id }
       ?: (unmatched.has(provider) && unmatchedTime(unmatched, provider) == time))
     if (matched) unmatched.remove(provider)
+    if (!synthetic && seenOtherWay(state, id, provider, payment.type, payment.amountSen, time, "alert")) {
+      writeFile(context, state)
+      return
+    }
     val drafts = state.optJSONObject("drafts") ?: JSONObject()
     if (drafts.has(id)) {
       if (matched) writeFile(context, state.put("unmatchedPayments", unmatched))
@@ -188,6 +193,92 @@ internal object CaptureQueue {
     val announce = !notified(state, id)
     writeFile(context, state.put("drafts", drafts))
     if (announce) postAndRemember(context, id, provider, payment.type, payment.amountSen, payment.merchant)
+  }
+
+  // Whether this ShopeePay payment already became a draft from the other of alert and screenshot. The caller saves the state.
+  private fun seenOtherWay(state: JSONObject, id: String, source: String, type: String, amountSen: Long, time: Long, via: String): Boolean {
+    if (source != "shopeepay" || type !in setOf("expense", "transfer")) return false
+    val saved = state.optJSONArray("recentPayments") ?: JSONArray()
+    val (seen, recent) = RecentPayments.add((0 until saved.length()).map { index ->
+      saved.getJSONObject(index).let {
+        RecentPayment(it.getString("id"), it.getString("via"), it.getLong("amountSen"), it.getLong("time"), it.optString("pairedId").ifEmpty { null })
+      }
+    }, RecentPayment(id, via, amountSen, time))
+    state.put("recentPayments", JSONArray(recent.map {
+      JSONObject().put("id", it.id).put("via", it.via).put("amountSen", it.amountSen).put("time", it.time).put("pairedId", it.pairedId ?: "")
+    }))
+    return seen
+  }
+
+  private fun screenshots(state: JSONObject) = state.optJSONObject("screenshots") ?: JSONObject()
+
+  @Synchronized
+  fun screenshotsEnabled(context: Context) = screenshots(readFile(context)).optBoolean("enabled")
+
+  // Only pictures taken after the switch was turned on are read.
+  @Synchronized
+  fun screenshotsSince(context: Context) = screenshots(readFile(context)).optLong("since")
+
+  @Synchronized
+  fun setScreenshotsEnabled(context: Context, enabled: Boolean) {
+    val state = readFile(context)
+    val settings = screenshots(state)
+    if (enabled && !settings.optBoolean("enabled")) settings.put("since", System.currentTimeMillis())
+    if (!enabled) settings.remove("unclearAt")
+    writeFile(context, state.put("screenshots", settings.put("enabled", enabled)))
+  }
+
+  @Synchronized
+  fun screenshotStatus(context: Context): Map<String, Any> {
+    val settings = screenshots(readFile(context))
+    return mapOf("enabled" to settings.optBoolean("enabled"), "access" to ScreenshotCapture.access(context),
+      "lastReadAt" to settings.optLong("lastReadAt"), "unclearAt" to settings.optLong("unclearAt"))
+  }
+
+  @Synchronized
+  fun screenshotRead(context: Context, id: Long): Boolean {
+    val done = screenshots(readFile(context)).optJSONArray("done") ?: return false
+    return (0 until done.length()).any { done.optLong(it) == id }
+  }
+
+  // Turns a payment read from a picture into a draft. screenshotId is set when the app found the picture itself.
+  @Synchronized
+  fun addReceipt(context: Context, receipt: Receipt, pictureHash: String, takenAt: Long, screenshotId: Long? = null) {
+    val state = readFile(context)
+    val settings = screenshots(state)
+    if (screenshotId != null) {
+      // Switched off, or already read, while this picture was being read.
+      if (!settings.optBoolean("enabled")) return
+      val done = settings.optJSONArray("done") ?: JSONArray()
+      while (done.length() >= 300) done.remove(0)
+      settings.put("done", done.put(screenshotId))
+      state.put("screenshots", settings)
+    }
+    if (receipt.status != Receipt.PAYMENT) {
+      val unclear = screenshotId != null && receipt.status == Receipt.UNCLEAR
+      if (unclear) settings.put("unclearAt", takenAt)
+      writeFile(context, state)
+      if (unclear) CaptureNotifier.postUnclear(context)
+      return
+    }
+    // The printed time names the payment, so a second picture of the same page is the same payment.
+    // A time later than the picture was misread.
+    val paidAt = receipt.paidAt?.takeIf { it <= takenAt + 600_000 }
+    val time = paidAt ?: takenAt
+    val id = draftId("shopeepay:receipt:" + (if (paidAt != null) "$paidAt:${receipt.amountSen}" else pictureHash))
+    settings.put("lastReadAt", takenAt)
+    settings.remove("unclearAt")
+    state.put("screenshots", settings)
+    val drafts = state.optJSONObject("drafts") ?: JSONObject()
+    if (seenOtherWay(state, id, "shopeepay", "expense", receipt.amountSen, time, "screenshot") || drafts.has(id)) {
+      writeFile(context, state)
+      return
+    }
+    drafts.put(id, JSONObject().put("id", id).put("amountSen", receipt.amountSen)
+      .put("merchant", receipt.merchant ?: JSONObject.NULL).put("type", "expense").put("source", "shopeepay").put("postedAt", time))
+    val announce = !notified(state, id)
+    writeFile(context, state.put("drafts", drafts))
+    if (announce) postAndRemember(context, id, "shopeepay", "expense", receipt.amountSen, receipt.merchant)
   }
 
   // Alerts waiting for the AI, oldest first, as (id, evidence).
