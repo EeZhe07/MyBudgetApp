@@ -24,6 +24,35 @@ test('statement and due days follow the calendar', () => {
   assert.equal(paymentDay({ statementDay: 31, dueDay: 20 }, '2027-02-28'), '2027-03-20');
 });
 
+test('a payment is always due after its statement', () => {
+  const card = { statementDay: 30, dueDay: 31 };
+  assert.equal(paymentDay(card, '2027-01-30'), '2027-01-31');
+  assert.equal(paymentDay(card, '2027-02-28'), '2027-03-31', 'both days fall on 28 February');
+  assert.equal(paymentDay(card, '2028-02-29'), '2028-03-31');
+  assert.equal(paymentDay(card, '2027-04-30'), '2027-05-31');
+  assert.equal(paymentDay({ statementDay: 29, dueDay: 30 }, '2027-02-28'), '2027-03-30');
+  for (let statementDay = 1; statementDay <= 31; statementDay++) {
+    for (let dueDay = 1; dueDay <= 31; dueDay++) {
+      for (let month = 1; month <= 12; month++) {
+        const statement = lastStatementDay(statementDay, new Date(Date.UTC(2027, month, 1)).toISOString().slice(0, 10));
+        const due = paymentDay({ statementDay, dueDay }, statement);
+        assert.ok(due > statement, `statement ${statementDay}, due ${dueDay}: ${due} is not after ${statement}`);
+      }
+    }
+  }
+});
+
+test('the same day number for both means due the following month', () => {
+  const card = { statementDay: 10, dueDay: 10, reminderDays: 3 };
+  assert.equal(paymentDay(card, '2026-12-10'), '2027-01-10');
+  assert.equal(paymentDay({ statementDay: 31, dueDay: 31 }, '2027-01-31'), '2027-02-28');
+  assert.equal(paymentDay({ statementDay: 31, dueDay: 31 }, '2027-02-28'), '2027-03-31');
+  const entries = [spend('2026-12-01', 100)];
+  const last = at(entries, '2027-01-10', { card });
+  assert.deepEqual([last.statement, last.due, last.daysLeft, last.remaining], ['2026-12-10', '2027-01-10', 0, 100]);
+  assert.equal(at(entries, '2027-01-11', { card }).due, '2027-02-10');
+});
+
 test('the amount is what was owed when the statement closed, less what was paid since', () => {
   const entries = [spend('2026-12-01', 300), spend('2026-12-10', 200.5), spend('2026-12-12', 80)];
   const before = at(entries, '2026-12-15');
@@ -79,7 +108,10 @@ test('Home shows cards that are due soon or late', () => {
   assert.deepEqual(shown('2026-12-28', entries, { archived: true }), []);
   assert.deepEqual(shown('2026-12-28', entries, { card: undefined }), []);
   assert.deepEqual(shown('2026-12-28', entries, { openingDate: '2026-12-20' }), [null]);
-  assert.deepEqual(shown('2027-01-02', entries, { openingDate: '2026-12-20' }), []);
+  assert.deepEqual(shown('2027-01-02', entries, { openingDate: '2026-12-20' }), [null], 'late, even without an amount');
+  for (const day of ['2026-12-28', '2027-01-02']) {
+    assert.deepEqual(shown(day, [...entries, pay('2026-12-27', 5)], { openingDate: '2026-12-20' }), [], 'something was paid');
+  }
   const text = today => dueText(at(entries, today));
   assert.deepEqual(['2026-12-20', '2026-12-29', '2026-12-30', '2026-12-31'].map(text), ['due 30 Dec', 'due tomorrow', 'due today', 'was due 30 Dec']);
 });
@@ -99,6 +131,27 @@ test('reminders stop for a paid statement and carry on for the next ones', () =>
   assert.equal(remind(entries, now, { archived: true }).length, 0);
 });
 
+test('every card gets its reminders, however many there are', () => {
+  const now = new Date(2026, 11, 15, 12);
+  const cards = Array.from({ length: 8 }, (_, index) => ({ id: index + 10, name: 'Card ' + index, accountType: 'liability', balance: -100, card: settings }));
+  const reminders = cardReminders(cards, [], now);
+  assert.equal(reminders.length, 24);
+  for (const card of cards) assert.equal(reminders.filter(item => item.route === 'account:' + card.id).length, 3, card.name);
+  assert.equal(new Set(reminders.map(item => item.identifier)).size, 24);
+});
+
+test('two statements due on the same day share one reminder', () => {
+  const card = { statementDay: 30, dueDay: 31, reminderDays: 3 };
+  const entries = [spend('2027-02-10', 80)];
+  const when = new Date(2027, 2, 5, 12);
+  const remind = all => cardReminders([cardWith(all, { card })], all, when);
+  const open = remind(entries);
+  assert.deepEqual(open.map(item => item.date), [new Date(2027, 2, 28, 9), new Date(2027, 4, 28, 9)]);
+  assert.match(open[0].body, /^RM 80\.00 is due 31 Mar 2027\.$/);
+  const paid = remind([...entries, pay('2027-03-04', 80)]);
+  assert.match(paid[0].body, /^Your payment is due 31 Mar 2027\.$/, 'the 30 March statement is still to come');
+});
+
 test('Record payment starts with the account that last paid the card', () => {
   const accounts = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4, archived: true }];
   assert.equal(lastPaidFrom(2, [], accounts), null);
@@ -112,7 +165,8 @@ test('backups keep card dates and refuse impossible ones', () => {
   assert.equal(read(undefined), undefined);
   const full = { ...settings, statement: { day: '2026-12-10', amount: 0 } };
   assert.deepEqual(read(full), full);
-  for (const bad of [{ statementDay: 0 }, { dueDay: 32 }, { dueDay: 10 }, { reminderDays: 2 }, { statementDay: 1.5 },
+  assert.equal(read({ ...settings, dueDay: settings.statementDay }).dueDay, settings.statementDay);
+  for (const bad of [{ statementDay: 0 }, { dueDay: 32 }, { reminderDays: 2 }, { statementDay: 1.5 },
     { statement: { day: '10 Dec', amount: 1 } }, { statement: { day: '2026-12-10', amount: -1 } }, { statement: { day: '2026-12-10', amount: null } }]) {
     assert.throws(() => read({ ...settings, ...bad }), /assets/, JSON.stringify(bad));
   }

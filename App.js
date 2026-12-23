@@ -832,8 +832,14 @@ function BudgetApp() {
   }, [storageStatus]);
 
   // Tapping a budget alert opens this month's budget; the monthly review notification opens the review.
+  // A tap that starts the app arrives before the accounts load, so its route waits for them.
   const openRoute = useRef(null);
+  const waitingRoute = useRef(null);
   openRoute.current = route => {
+    if (storageStatus !== 'ready') {
+      waitingRoute.current = route;
+      return;
+    }
     if (savingTransaction.current) {
       afterSaving(() => openRoute.current?.(route));
       return;
@@ -849,6 +855,12 @@ function BudgetApp() {
     }
   };
   useEffect(() => onNotificationRoute(route => openRoute.current?.(route)), []);
+  useEffect(() => {
+    const route = waitingRoute.current;
+    if (storageStatus !== 'ready' || !route) return;
+    waitingRoute.current = null;
+    openRoute.current(route);
+  }, [storageStatus]);
 
   const captureAction = async action => {
     try {
