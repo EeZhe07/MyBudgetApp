@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper.js';
+import { draftEntry, helperDay, helperRange, prepareHelperEntries, shorthandIntent, spendingReview } from '../lib/finance-helper.js';
 
 const now = new Date(2026, 10, 18, 12);
 const assets = [{ id: 1, name: 'Cash', balance: 100 }, { id: 2, name: 'Touch ’n Go', balance: 50 }];
@@ -33,6 +33,25 @@ test('offline shorthand maps English, Malay and Chinese meals to the same catego
   }
   assert.equal(shorthandIntent('Breakfast 5 and coffee 3', context), null);
   assert.equal(shorthandIntent('Transfer 20 to TNG', context), null);
+});
+
+test('a draft shows exactly what a short message will record, and its gap when the wallet is unknown', () => {
+  for (const text of ['Breakfast 5', 'Breakfast 5,', 'Breakfast 5, TNG', '早餐5，']) {
+    const { row } = draftEntry(text, context);
+    assert.deepEqual(row, prepareHelperEntries(shorthandIntent(text, context), context).rows[0], text);
+  }
+  assert.equal(draftEntry('Breakfast 5, TNG', context).row.assetName, 'Touch ’n Go');
+  assert.equal(draftEntry('Sarapan 5', context).language, 'ms');
+  const { row } = draftEntry('Lunch 12, Missing wallet', context);
+  assert.deepEqual([row.title, row.amount, row.categoryId, row.assetName], ['Lunch', -12, 'food', undefined]);
+});
+
+test('no draft is shown for a message the AI has to read, or when there is no account to use', () => {
+  for (const text of ['', 'Breakfast', 'Teh tarik 3.50', 'Lunch 12 and', 'Lunch 12 and parking 3', '午餐12和停车', 'Why am I spending more?']) {
+    assert.equal(draftEntry(text, context), null, text);
+  }
+  assert.equal(shorthandIntent('Lunch 12, Andrew', context).entries[0].accountId, 'Andrew');
+  assert.equal(draftEntry('Breakfast 5', { ...context, assets: [] }), null);
 });
 
 test('missing accounts use the configured default and explicit unknown accounts ask instead', () => {
@@ -76,10 +95,14 @@ test('a transfer asks for an explicit source and then a distinct destination bef
   assert.equal(question.field, 'accountId');
   assert.deepEqual(question.choices.map(item => item.id), [1, 2]);
   assert.equal(question.rows, undefined);
+  assert.equal(question.question, 'From which account?');
+  assert.deepEqual([question.draft.title, question.draft.amount, question.draft.assetName, question.draft.toAssetName],
+    ['Wallet top-up', 20, undefined, undefined]);
   intent.entries[1].accountId = 1;
   const destination = prepareHelperEntries(intent, context);
   assert.equal(destination.field, 'toAccountId');
   assert.deepEqual(destination.choices.map(item => item.id), [2]);
+  assert.deepEqual([destination.draft.assetName, destination.draft.toAssetName], ['Cash', undefined]);
   intent.entries[1].toAccountId = 2;
   const ready = prepareHelperEntries(intent, context);
   assert.equal(ready.rows.length, 2);
@@ -122,6 +145,35 @@ test('monthly spending compares equal elapsed periods, names the driver and give
   assert.match(report.summary, /largest increase was Food & drinks, up RM 90\.00/);
   assert.match(report.summary, /RM 120\.00.*remains/);
   assert.match(report.suggestion, /RM 10\.00 per day/);
+  assert.equal(report.headline, 'You spent RM 90.00 more than the same days last month.');
+  assert.deepEqual(report.compared, [{ label: 'This month so far', amount: 180 }, { label: 'Same days last month', amount: 90 }]);
+  assert.deepEqual(report.rises, [{ name: 'Food & drinks', amount: 90 }]);
+  assert.match(report.notes.join(' '), /RM 120\.00.*remains/);
+});
+
+test('an answer says so when spending fell, stayed level or has nothing before it', () => {
+  const answer = (current, before) => spendingReview({ categories, now, period: 'month', transactions: [
+    ...(current ? [expense(1, current, '2026-11-18')] : []), ...(before ? [expense(2, before, '2026-10-18')] : [])] });
+  const less = answer(60, 90);
+  assert.equal(less.headline, 'You spent RM 30.00 less than the same days last month.');
+  assert.deepEqual(less.rises, []);
+  assert.equal(answer(90, 90).headline, 'You spent the same as the same days last month.');
+  const first = answer(60, 0);
+  assert.equal(first.headline, 'You spent RM 60.00 in 1 payment. There is nothing earlier to compare it with.');
+  assert.deepEqual([first.compared, first.rises], [[], []]);
+  assert.equal(first.suggestion, 'Food & drinks was one payment of RM 60.00. Decide whether you need it again next time.');
+  const none = answer(0, 0);
+  assert.deepEqual([none.headline, none.compared, none.notes], [none.summary, [], []]);
+});
+
+test('days and ranges are written the way a person writes them', () => {
+  assert.equal(helperDay('2026-11-18', 'en', now), 'Today');
+  assert.equal(helperDay('2026-11-17', 'ms', now), 'Semalam');
+  assert.match(helperDay('2026-11-09', 'en', now), /Mon.*9 Nov/);
+  assert.equal(helperRange('2026-11-01 – 2026-11-18', 'en'), '1 – 18 Nov');
+  assert.equal(helperRange('2026-11-30 – 2026-12-06', 'en'), '30 Nov – 6 Dec');
+  assert.equal(helperRange('2026-11-01 – 2026-11-01', 'en'), '1 Nov');
+  assert.equal(helperRange('2026-11-01 – 2026-11-18', 'zh'), '11月1日 – 11月18日');
 });
 
 test('weekly dining includes meals and coffee, excludes groceries, and compares the same weekdays', () => {

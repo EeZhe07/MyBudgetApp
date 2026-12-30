@@ -17,7 +17,7 @@ Your cash, bank accounts and e-wallets sit side by side in one Android app. Open
 ## From “breakfast 5, tng” to a balanced wallet
 
 1. **Set up your wallets.** Add cash, a bank or an e-wallet in **Assets**, enter an opening balance, then choose **Helper default**. The helper uses that account when you leave the wallet out.
-2. **Tap Ask and type as you speak.** Try `breakfast 5, tng`, `sarapan RM5, TNG` or `早餐 5，TNG`. You can also dictate with your phone keyboard. A clear entry saves immediately. Open **History** to see your message and the recorded entries. Tap a row to edit or **Undo** to reverse the message. History keeps up to 10 messages from the past three days.
+2. **Tap Ask and type as you speak.** Try `breakfast 5, tng`, `sarapan RM5, TNG` or `早餐 5，TNG`. You can also dictate with your phone keyboard. Meals and coffee fill in a slip as you type, so you can check the wallet and category before tapping **Record**. A clear entry saves immediately and stays on its slip: tap it to edit, or **Undo** to reverse the message. Ask keeps up to 10 messages from the past three days.
 3. **Tell it when money moves.** A salary credits the receiving account. A top-up between two of your own wallets moves the balance across both. If the source is unclear, the helper asks which wallet funded it.
 4. **Find the habit behind the total.** Open **Insights → Weekly review** for the last Monday–Sunday, or **Monthly review** for the last calendar month. See which category changed, read a suggestion based on recorded spending, and open the individual payments.
 
