@@ -44,6 +44,8 @@ const drawings = {
   plus: 'M12 5v14M5 12h14',
   close: 'm6 6 12 12M18 6 6 18',
   check: 'm5 12 4 4L19 6',
+  photo: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm-2 13 5.5-5.5 4 4 2.5-2.5 6 6M15.5 8.5h.1',
+  file: 'M6 3h8l5 5v13H6V3Zm8 0v5h5M9.5 13h6m-6 4h6',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3',
   goal: 'M12 21v-8m0 1c-5 0-8-3.5-8-8 5 0 8 3.5 8 8Zm0-3c0-4.5 3-7 8-7 0 4.5-3 7-8 7ZM8 21h8',
   search: 'M16 16l4.5 4.5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z',
@@ -178,7 +180,7 @@ export function isTngAccount(name) {
   return /^(?:tng(?:\s+e-?wallet)?|t&g|touch\s*['’]?n\s*go(?:\s+e-?wallet)?)$/i.test(name.trim());
 }
 
-function WalletBadge({ name }) {
+export function WalletBadge({ name }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const color = isTngAccount(name) ? colors.tngDot : /^maybank\b/i.test(name.trim()) ? colors.maybankDot : colors.transfer;
