@@ -237,11 +237,15 @@ export default function FinanceHelper(props) {
     // The keyboard stays up, ready for the next thing bought.
     append({ kind: 'saved', rows: saved, language: lang });
   }
-  function send(message = input.trim()) {
+  // Nothing came of the message, so it goes back in the box, ahead of anything typed since.
+  const putBack = message => setInput(current => [message, current.trim()].filter(Boolean).join('\n'));
+  // Sends what is in the box, or an earlier message again, which leaves the box alone.
+  function send(again) {
+    const message = again ?? input.trim();
     if (!message || pending || locked.current || !loaded) return;
     run(async () => {
       const sent = append({ kind: 'user', text: message, awaitsReply: true });
-      setInput('');
+      if (again == null) setInput('');
       const context = history.current;
       try {
         const parsed = !context.length && shorthandIntent(message, latest.current);
@@ -251,10 +255,9 @@ export default function FinanceHelper(props) {
         await handleIntent(intent);
       } catch (problem) {
         history.current = context;
-        // Nothing came of the message, so it goes back in the box, ahead of anything typed since.
         if (active.current) {
           remove(sent);
-          setInput(current => [message, current.trim()].filter(Boolean).join('\n'));
+          putBack(message);
         }
         throw problem;
       }
@@ -305,14 +308,17 @@ export default function FinanceHelper(props) {
     } catch (problem) { setError(problem instanceof Error ? problem.message : tr('Could not attach that file.', 'Tidak dapat melampirkan fail ini.', '无法附加该文件。')); }
   }
 
-  function sendWithAttachment() {
-    if (!attachment || busy || locked.current || !loaded) return;
-    const message = input.trim();
-    const file = attachment;
+  function sendWithAttachment(again) {
+    const { file, message } = again ?? { file: attachment, message: input.trim() };
+    if (!file || busy || locked.current || !loaded) return;
     run(async () => {
-      const sent = append({ kind: 'user', text: message, file: { kind: file.kind, name: file.name } });
-      setAttachment(null);
-      setInput('');
+      // An image is read here, so closing Ask can drop it. Its place on the phone is kept to send it again.
+      const sent = append({ kind: 'user', text: message, file: { kind: file.kind, name: file.name,
+        ...(file.kind === 'image' && { uri: file.uri, mimeType: file.mimeType }) }, awaitsReply: file.kind === 'image' });
+      if (!again) {
+        setAttachment(null);
+        setInput('');
+      }
       try {
         if (file.kind !== 'image') {
           latest.current.onImportFile?.({ name: file.name, uri: file.uri, mimeType: file.mimeType, size: file.size, message });
@@ -341,13 +347,28 @@ export default function FinanceHelper(props) {
         if (active.current) {
           remove(sent);
           setAttachment(file);
-          setInput(message);
+          putBack(message);
         }
         throw problem;
       }
     });
   }
 
+  async function sendAgain(message) {
+    if (busy || pending) return;
+    if (!message.file) {
+      remove(message);
+      send(message.text);
+      return;
+    }
+    try {
+      const base64 = await FileSystem.readAsStringAsync(message.file.uri, { encoding: 'base64' });
+      remove(message);
+      sendWithAttachment({ file: { ...message.file, base64 }, message: message.text });
+    } catch {
+      setError(tr('This image is no longer available. Attach it again.', 'Imej ini tidak lagi tersedia. Lampirkan semula.', '该图片已不可用，请重新附加。'));
+    }
+  }
   function saveReviewBatch(entries) {
     return withHelperWriteLock(writing, () => latest.current.onSaveImport(entries));
   }
@@ -431,7 +452,7 @@ export default function FinanceHelper(props) {
       onEdit={openRow} onUndo={() => undo(message)} />;
     return (
       <View style={styles.said}>
-        {message.file && <FileLine file={message.file} />}
+        {message.file && <FileLine file={{ kind: message.file.kind, name: message.file.name }} />}
         {Boolean(message.text) && <Text style={styles.paragraph}>{message.text}</Text>}
       </View>
     );
@@ -441,7 +462,7 @@ export default function FinanceHelper(props) {
     const day = dayOf(message);
     const newDay = day !== dayOf(messages[index - 1]) && (index > 0 || day !== today);
     // Closing Ask while it waits for the AI drops the message, so say that nothing came of it.
-    const dropped = message.awaitsReply && !pending && !(busy && index === last) && (messages[index + 1]?.kind ?? 'user') === 'user';
+    const dropped = message.awaitsReply && !pending && !review && !(busy && index === last) && (messages[index + 1]?.kind ?? 'user') === 'user';
     return (
       <View key={message.createdAt + message.kind} style={styles.turn}
         onLayout={index === newestIndex ? event => { newest.current = event.nativeEvent.layout.y; follow(); } : undefined}>
@@ -451,7 +472,7 @@ export default function FinanceHelper(props) {
         {dropped && <View style={styles.dropped}>
           <Text style={styles.meta}>{tr('Ask was closed before this finished. Nothing was recorded.',
             'Ask ditutup sebelum ini selesai. Tiada apa-apa direkodkan.', '在完成之前已关闭，没有记录。')}</Text>
-          {!busy && <TextAction label={tr('Send again', 'Hantar semula', '重新发送')} onPress={() => { remove(message); send(message.text); }} />}
+          {!busy && !attachment && <TextAction label={tr('Send again', 'Hantar semula', '重新发送')} onPress={() => sendAgain(message)} />}
         </View>}
       </View>
     );

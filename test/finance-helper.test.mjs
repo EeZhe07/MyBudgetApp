@@ -169,7 +169,7 @@ test('an answer says so when spending fell, stayed level or has nothing before i
 test('days and ranges are written the way a person writes them', () => {
   assert.equal(helperDay('2026-11-18', 'en', now), 'Today');
   assert.equal(helperDay('2026-11-17', 'ms', now), 'Semalam');
-  assert.match(helperDay('2026-11-09', 'en', now), /Mon.*9 Nov/);
+  assert.match(helperDay('2026-11-09', 'en', now), /^Mon,? 9 Nov$/);
   assert.equal(helperRange('2026-11-01 – 2026-11-18', 'en'), '1 – 18 Nov');
   assert.equal(helperRange('2026-11-30 – 2026-12-06', 'en'), '30 Nov – 6 Dec');
   assert.equal(helperRange('2026-11-01 – 2026-11-01', 'en'), '1 Nov');
